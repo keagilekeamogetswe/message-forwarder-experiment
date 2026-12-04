@@ -1,7 +1,6 @@
 import { ObjectId } from "mongodb";
 import { WebSocket } from "ws";
 import { GroupActions } from "@/actions/group.action";
-import GroupRegistry from "@/repository/mongo/groups/group.registry";
 import { GroupMessageActions } from "@/actions/message/group.action";
 import { CreateMessageForwarder } from "@/websocket/services/message.forwarder";
 import type { WSClient } from "@/websocket/types/ws.client";
@@ -32,7 +31,7 @@ export const GroupEventHandler = async (data: WSMessage, ws: WSClient) => {
         GroupActions.getPendingInvites(user_id),
       ]);
       const pending_invites = await Promise.all(invites.map(async (invite) => {
-        const group = await GroupRegistry.getGroup(invite.group_id);
+        const group = await GroupActions.getGroup(invite.group_id);
         return group
           ? { group_id: invite.group_id.toHexString(), name: group.name, offset: invite.offset.toHexString(), coverage: invite.coverage.toHexString() }
           : null;
@@ -59,7 +58,7 @@ export const GroupEventHandler = async (data: WSMessage, ws: WSClient) => {
       if (!id || !invitee_id) return send(user_id, "error", { message: "Choose a group and enter a user ID" });
       const created = await GroupActions.inviteParticipant(user_id, invitee_id, id);
       if (!created) return send(user_id, "error", { message: "Invite could not be created; check your group role and the recipient" });
-      const group = await GroupRegistry.getGroup(id);
+      const group = await GroupActions.getGroup(id);
       await send(invitee_id, "invite_received", { group_id: id.toHexString(), name: group?.name ?? "Group" });
       await send(user_id, "invited", { group_id: id.toHexString(), user_id: invitee_id });
       return;
@@ -81,7 +80,7 @@ export const GroupEventHandler = async (data: WSMessage, ws: WSClient) => {
       }
       const accepted = await GroupActions.acceptInvite(user_id, id, catchup.through);
       if (!accepted) return send(user_id, "error", { message: "Invite is missing, expired, or could not be accepted" });
-      const group = await GroupRegistry.getGroup(id);
+      const group = await GroupActions.getGroup(id);
       await send(user_id, "accepted", { group_id: id.toHexString(), name: group?.name ?? "Group" });
       return;
     }
