@@ -137,12 +137,14 @@ export default function Home() {
   const [connectionState, setConnectionState] = useState("disconnected");
   const [connectionError, setConnectionError] = useState("");
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [openedChats, setOpenedChats] = useState<ChatSummary[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [recipient, setRecipient] = useState("");
   const [caption, setCaption] = useState("");
   const [attachmentUrls, setAttachmentUrls] = useState("");
   const [replyTo, setReplyTo] = useState("");
-  const [clientIdInput, setClientIdInput] = useState("");
+  const [isAddChatOpen, setIsAddChatOpen] = useState(false);
+  const [newChatUserId, setNewChatUserId] = useState("");
+  const [newChatError, setNewChatError] = useState("");
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [groupInvites, setGroupInvites] = useState<GroupInvite[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
@@ -186,7 +188,6 @@ export default function Home() {
       setGroups((current) => upsertGroup(current, group));
       setInviteGroupId(group.group_id);
       setSelectedChatId(`$${group.group_id}`);
-      setRecipient(`$${group.group_id}`);
       setNewGroupName("");
       setConnectionError(`Created group ${group.name}`);
     });
@@ -207,7 +208,6 @@ export default function Home() {
       setGroups((current) => upsertGroup(current, { ...group, role: "member" }));
       setGroupInvites((current) => current.filter((invite) => invite.group_id !== group.group_id));
       setSelectedChatId(`$${group.group_id}`);
-      setRecipient(`$${group.group_id}`);
       setConnectionError(`Joined ${group.name}`);
     });
     const unsubscribeGroupError = ClientWebsocketDaemon.on("group", "error", (message) => {
@@ -235,7 +235,14 @@ export default function Home() {
     }
   }, [activeUserId, connectionState]);
 
-  const selectedChat = chats.find((chat) => chat.id === selectedChatId) ?? null;
+  const visibleChats = useMemo(() => {
+    const byId = new Map(openedChats.map((chat) => [chat.id, chat]));
+    for (const chat of chats) byId.set(chat.id, chat);
+    return [...byId.values()].sort(
+      (a, b) => (b.last_message?.created_at ?? 0) - (a.last_message?.created_at ?? 0),
+    );
+  }, [chats, openedChats]);
+  const selectedChat = visibleChats.find((chat) => chat.id === selectedChatId) ?? null;
   const selectedGroup = groups.find((group) => `$${group.group_id}` === selectedChatId) ?? null;
   const dialogueMessages = useMemo(
     () =>
@@ -298,24 +305,53 @@ export default function Home() {
     setActiveUserId(null);
     setSelectedChatId(null);
     setConnectionState("disconnected");
+    setOpenedChats([]);
   }
 
   function selectChat(chat: ChatSummary) {
     setSelectedChatId(chat.id);
-    setRecipient(chat.id);
+    setReplyTo("");
+  }
+
+  function addChat(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const user_id = newChatUserId.trim().replace(/^#/, "");
+    if (!user_id || !activeUserId) return;
+    if (user_id === activeUserId) {
+      setNewChatError("Enter a different user ID to start a chat.");
+      return;
+    }
+
+    const chatId = `#${user_id}`;
+    const existing = MessageDirectoryService.getChats().find((chat) => chat.id === chatId);
+    const newChat: ChatSummary = existing ?? {
+      id: chatId,
+      title: user_id,
+      recipient_type: "primary",
+      message_count: 0,
+    };
+    setOpenedChats((current) => [
+      ...current.filter((chat) => chat.id !== chatId),
+      newChat,
+    ]);
+    setSelectedChatId(chatId);
+    setReplyTo("");
+    setNewChatUserId("");
+    setNewChatError("");
+    setIsAddChatOpen(false);
   }
 
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!activeUserId || connectionState !== "ready") return;
+    if (!activeUserId || connectionState !== "ready" || !selectedChatId) return;
 
-    const clientId = clientIdInput.trim() || crypto.randomUUID();
+    const clientId = crypto.randomUUID();
     const mediaUploads = attachmentUrls
       .split(/[\n,]/)
       .map((url) => url.trim())
       .filter(Boolean);
     const payload = {
-      recipient_id: recipient.trim(),
+      recipient_id: selectedChatId,
       caption,
       media_uploads: mediaUploads,
       client_id: clientId,
@@ -325,12 +361,9 @@ export default function Home() {
     try {
       MessageDirectoryService.addOutgoingMessage(activeUserId, payload);
       ClientWebsocketDaemon.send({ channel: "chat", action: "send", payload });
-      const chatId = recipient.trim();
-      setSelectedChatId(chatId);
       setCaption("");
       setAttachmentUrls("");
       setReplyTo("");
-      setClientIdInput("");
       setChats(MessageDirectoryService.getChats());
     } catch (error) {
       MessageDirectoryService.updateMessageState(clientId, "failed");
@@ -454,7 +487,7 @@ export default function Home() {
                       key={group.group_id}
                       onClick={() => {
                         setSelectedChatId(`$${group.group_id}`);
-                        setRecipient(`$${group.group_id}`);
+                        setReplyTo("");
                         setInviteGroupId(group.group_id);
                       }}
                       type="button"
@@ -498,12 +531,24 @@ export default function Home() {
                 </div>
               )}
             </section>
-            <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Chats
-            </h2>
-            {chats.length ? (
+            <div className="flex items-center justify-between px-2 pb-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Chats
+              </h2>
+              <button
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                onClick={() => {
+                  setNewChatError("");
+                  setIsAddChatOpen(true);
+                }}
+                type="button"
+              >
+                Add chat
+              </button>
+            </div>
+            {visibleChats.length ? (
               <div className="space-y-1">
-                {chats.map((chat) => (
+                {visibleChats.map((chat) => (
                   <ChatListItem
                     chat={chat}
                     key={chat.id}
@@ -527,7 +572,7 @@ export default function Home() {
                 Dialogue
               </p>
               <h2 className="font-semibold">
-                {selectedGroup?.name ?? selectedChat?.id ?? "New message"}
+                {selectedGroup?.name ?? selectedChat?.title ?? selectedChat?.id ?? "New message"}
               </h2>
             </div>
             <span
@@ -548,48 +593,33 @@ export default function Home() {
               ))
             ) : (
               <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-slate-400">
-                Choose a chat or enter a recipient below to start a dialogue.
+                Choose a chat or add one to start a dialogue.
               </div>
             )}
           </div>
 
-          <form
+          {selectedChatId && <form
             className="space-y-3 border-t border-slate-200 bg-white p-4 sm:p-5"
             onSubmit={sendMessage}
           >
             {connectionError && (
               <p className="text-sm text-rose-600">{connectionError}</p>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-medium text-slate-600">
-                Recipient (@room, #user, $group)
-                <input
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  onChange={(event) => setRecipient(event.target.value)}
-                  placeholder="#bob"
-                  required
-                  value={recipient}
-                />
-              </label>
-              <label className="text-xs font-medium text-slate-600">
-                Reply to message UUID (optional)
-                <input
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  onChange={(event) => setReplyTo(event.target.value)}
-                  placeholder="Select Reply or paste a UUID"
-                  value={replyTo}
-                />
-              </label>
-              <label className="text-xs font-medium text-slate-600 sm:col-span-2">
-                Client message ID (optional)
-                <input
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  onChange={(event) => setClientIdInput(event.target.value)}
-                  placeholder="Generated automatically if blank"
-                  value={clientIdInput}
-                />
-              </label>
-            </div>
+            {replyTo && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border-l-2 border-indigo-500 bg-indigo-50 px-3 py-2 text-xs text-slate-600">
+                <span className="truncate">
+                  Replying to {MessageDirectoryService.getMessage(replyTo)?.caption || replyTo}
+                </span>
+                <button
+                  aria-label="Cancel reply"
+                  className="shrink-0 font-medium text-indigo-700 hover:text-indigo-900"
+                  onClick={() => setReplyTo("")}
+                  type="button"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             <label className="block text-xs font-medium text-slate-600">
               Message
               <textarea
@@ -613,6 +643,7 @@ export default function Home() {
                 className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 disabled={
                   connectionState !== "ready" ||
+                  !selectedChatId ||
                   (!caption.trim() && !attachmentUrls.trim())
                 }
                 type="submit"
@@ -620,9 +651,60 @@ export default function Home() {
                 Send
               </button>
             </div>
-          </form>
+          </form>}
         </section>
       </div>
+      {isAddChatOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+          <section
+            aria-labelledby="add-chat-title"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+            role="dialog"
+          >
+            <h2 className="text-lg font-semibold text-slate-950" id="add-chat-title">
+              Add chat
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Enter the user ID to open a dialogue.
+            </p>
+            <form className="mt-5 space-y-4" onSubmit={addChat}>
+              <label className="block text-sm font-medium text-slate-700" htmlFor="new-chat-user-id">
+                User ID
+                <input
+                  autoComplete="off"
+                  autoFocus
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  id="new-chat-user-id"
+                  onChange={(event) => {
+                    setNewChatUserId(event.target.value);
+                    setNewChatError("");
+                  }}
+                  placeholder="bob"
+                  value={newChatUserId}
+                />
+              </label>
+              {newChatError && <p className="text-sm text-rose-600">{newChatError}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => setIsAddChatOpen(false)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  disabled={!newChatUserId.trim().replace(/^#/, "")}
+                  type="submit"
+                >
+                  OK
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
