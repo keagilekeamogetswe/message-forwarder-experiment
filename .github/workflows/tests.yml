@@ -19,6 +19,8 @@ jobs:
       REDIS_PORT: "6379"
       REDIS_PASSWORD: test_secret
       REDIS_DB: "0"
+      CHAT_GRPC_HOST: 127.0.0.1
+      CHAT_GRPC_PORT: "50052"
     # Backgound services
     services:
       mongodb:
@@ -64,5 +66,33 @@ jobs:
     - name: Install dependencies
       run: npm ci
 
-    - name: Run tests
-      run: npm test
+    - name: Run tests with chat persistence gRPC
+      shell: bash
+      run: |
+        node --import=tsx --import=extensionless/register server/app/grpc.ts > grpc-test.log 2>&1 &
+        grpc_pid=$!
+        cleanup() {
+          kill "$grpc_pid" 2>/dev/null || true
+          wait "$grpc_pid" 2>/dev/null || true
+        }
+        trap cleanup EXIT
+
+        grpc_ready=false
+        for attempt in $(seq 1 30); do
+          if (echo > /dev/tcp/127.0.0.1/"$CHAT_GRPC_PORT") >/dev/null 2>&1; then
+            grpc_ready=true
+            break
+          fi
+          if ! kill -0 "$grpc_pid" 2>/dev/null; then
+            break
+          fi
+          sleep 1
+        done
+
+        if [[ "$grpc_ready" != true ]]; then
+          cat grpc-test.log
+          echo "Chat persistence gRPC did not become ready" >&2
+          exit 1
+        fi
+
+        npm test
