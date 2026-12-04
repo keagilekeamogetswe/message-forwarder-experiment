@@ -11,10 +11,12 @@ import { WSConnectionEvent } from "./websocket/connection";
 import { WSClient } from "./websocket/types/ws.client";
 import { startHeartbeat } from "./websocket/heartbeat";
 import { WSAccessRoute } from "./ws.access.token.route";
-import { connectRedis } from "./redis";
+import { connectRedis, redis } from "./redis";
+import { ChatPersistenceClient } from "./grpc-clients/chat.persistence";
 
 const app = express();
 
+app.get("/healthz", (_request, response) => response.status(200).send("ok"));
 app.use(express.json());
 app.use(AuthMiddleware);
 app.use(WSAccessRoute);
@@ -62,3 +64,13 @@ server.listen(HTTP_PORT, () => {
     `${useHttps ? "HTTPS + WSS" : "HTTP + WS"} listening on :${HTTP_PORT}`,
   );
 });
+
+async function shutdown() {
+  for (const client of wss.clients) client.close(1001, "Server shutting down");
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  wss.close();
+  ChatPersistenceClient.close();
+  if (redis.isOpen) await redis.quit();
+}
+process.once("SIGTERM", () => void shutdown());
+process.once("SIGINT", () => void shutdown());
