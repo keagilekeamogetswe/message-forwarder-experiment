@@ -1,10 +1,8 @@
 import type { MessageStruct } from "@/model/message";
-import MessageRepository, {
-  COLLECTION_NAMES,
-} from "@/repository/mongo/message";
+import { ChatPersistenceClient } from "@/grpc-clients/chat.persistence";
 
 export const RoomMessageActions = {
   persistMessage(message: MessageStruct): Promise<boolean> {
-    return MessageRepository.persistMessage(COLLECTION_NAMES.room, message);
+    return ChatPersistenceClient.execute<boolean>("room.persist", { message });
   },
 };
