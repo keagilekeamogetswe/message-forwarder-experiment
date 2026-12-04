@@ -16,7 +16,9 @@
   "main": "server/index.js",
   "scripts": {
     "test": "vitest",
-    "serve": "cross-env HTTP_PORT=4000 HTTPS_ENABLED=true node --import=tsx --import=extensionless/register server/app/index.ts",
+    "serve": "node --import=tsx --import=extensionless/register server/app/serve.local.ts",
+    "serve:websocket": "node --import=tsx --import=extensionless/register server/app/index.ts",
+    "serve:grpc": "node --import=tsx --import=extensionless/register server/app/grpc.ts",
     "tls:dev": "node create-dev-tls.js"
   },
   "devDependencies": {
@@ -35,6 +37,8 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
     "cross-env": "^10.1.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
