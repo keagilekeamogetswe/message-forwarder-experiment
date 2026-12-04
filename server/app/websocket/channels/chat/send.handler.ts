@@ -12,6 +12,9 @@ import {
 import { SendItemForwarder } from "./forwarders/sentItems";
 import { DeliveredItemForwarder } from "./forwarders/deliveredItems";
 import { SendMessageAction, type RoutedMessage } from "@/actions/send.message";
+import { MessageReactionsClient } from "@/grpc-clients/message.reactions";
+import { ObjectId } from "mongodb";
+import { deliverGroupMessagesLive } from "./group-delivery";
 
 function isInitialMessagePayload(
   payload: unknown,
@@ -39,12 +42,11 @@ function sendError(ws: WSClient, message: string, client_id?: string) {
 }
 
 function getPersistenceError(error: unknown): string {
-  if (
-    error instanceof Error &&
-    (error.message === "User is not part of the specified group" ||
-      error.message === "Invalid group recipient ID")
-  ) {
-    return error.message;
+  const detail = error instanceof Error && "details" in error
+    ? String((error as Error & { details?: unknown }).details ?? error.message)
+    : error instanceof Error ? error.message : "";
+  if (detail.includes("User is not part of the specified group") || detail.includes("Invalid group recipient ID")) {
+    return detail;
   }
 
   return "Message could not be persisted";
@@ -79,6 +81,16 @@ const ChatSendEventHandler = async (
   }
 
   if (routed.type === "primary") {
+    try {
+      await MessageReactionsClient.registerPrimaryTarget(
+        routed.message.message_uuid,
+        routed.message.sender_id,
+        routed.message.recipient_id,
+      );
+    } catch (error) {
+      console.error("Could not register direct message for reactions:", error);
+    }
+
     const sendToRecipient = CreateMessageForwarder(
       routed.recipient_id,
       routed.message,
@@ -104,11 +116,23 @@ const ChatSendEventHandler = async (
   }
 
   try {
+    if (routed.type === "group") routed.message._id ??= new ObjectId();
     await SendMessageAction.persist(routed);
-    await SendItemForwarder(ws.user.user_id, [routed.message])();
   } catch (error) {
     await sendError(ws, getPersistenceError(error), chat_message.client_id);
+    return;
   }
+
+  if (routed.type === "group") {
+    await SendItemForwarder(ws.user.user_id, [routed.message])();
+    try {
+      await deliverGroupMessagesLive([routed.message], ws.user.user_id);
+    } catch (error) {
+      console.error("Could not deliver group message live; it remains available for reconnect:", error);
+    }
+    return;
+  }
+  await SendItemForwarder(ws.user.user_id, [routed.message])();
 };
 
 export default ChatSendEventHandler;
