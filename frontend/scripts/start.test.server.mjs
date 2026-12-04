@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createConnection } from "node:net";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -41,6 +42,8 @@ writeFileSync(tokenFile, JSON.stringify({ token: testToken }), {
 });
 
 const backendPort = "4000";
+const grpcHost = "127.0.0.1";
+const grpcPort = process.env.CHAT_GRPC_PORT ?? "50052";
 const frontendPort = process.env.TEST_FRONTEND_PORT ?? "3000";
 const childEnv = {
   ...process.env,
@@ -48,7 +51,14 @@ const childEnv = {
   HTTPS_ENABLED: "false",
   NODE_ENV: "development",
   WS_TEST_AUTH_ENABLED: "true",
+  CHAT_GRPC_HOST: grpcHost,
+  CHAT_GRPC_PORT: grpcPort,
   NEXT_TELEMETRY_DISABLED: "1",
+};
+const grpcEnv = {
+  ...process.env,
+  CHAT_GRPC_PORT: grpcPort,
+  NODE_ENV: "development",
 };
 const frontendEnv = {};
 for (const key of [
@@ -76,39 +86,6 @@ frontendEnv.NODE_ENV = "development";
 frontendEnv.NEXT_TELEMETRY_DISABLED = "1";
 
 const children = [];
-const backend = spawn(
-  process.execPath,
-  [
-    "--import=tsx",
-    "--import=extensionless/register",
-    path.join(repoRoot, "server", "app", "index.ts"),
-  ],
-  { cwd: repoRoot, env: childEnv, stdio: "inherit" },
-);
-children.push(backend);
-
-const frontend = spawn(
-  process.execPath,
-  [
-    path.join(
-      repoRoot,
-      "frontend",
-      "node_modules",
-      "next",
-      "dist",
-      "bin",
-      "next",
-    ),
-    "dev",
-    "--hostname",
-    "localhost",
-    "--port",
-    frontendPort,
-  ],
-  { cwd: path.join(repoRoot, "frontend"), env: frontendEnv, stdio: "inherit" },
-);
-children.push(frontend);
-
 let stopping = false;
 function stop(exitCode, signal = "SIGTERM") {
   if (stopping) return;
@@ -131,7 +108,8 @@ function stop(exitCode, signal = "SIGTERM") {
   forceStop.unref();
 }
 
-for (const child of children) {
+function track(child) {
+  children.push(child);
   child.once("error", (error) => {
     console.error("Failed to start a test service:", error);
     stop(1);
@@ -141,9 +119,91 @@ for (const child of children) {
   });
 }
 
+function waitForPort(host, port, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error(`Timed out waiting for gRPC at ${host}:${port}`)),
+      timeoutMs,
+    );
+    const attempt = () => {
+      if (stopping) {
+        clearTimeout(timeout);
+        reject(new Error("Test stack stopped while waiting for gRPC"));
+        return;
+      }
+      const socket = createConnection({ host, port: Number(port) });
+      socket.once("connect", () => {
+        socket.destroy();
+        clearTimeout(timeout);
+        resolve();
+      });
+      socket.once("error", () => {
+        socket.destroy();
+        if (!stopping) setTimeout(attempt, 100);
+      });
+    };
+    attempt();
+  });
+}
+
 process.once("SIGINT", () => stop(130, "SIGINT"));
 process.once("SIGTERM", () => stop(143, "SIGTERM"));
 
-console.log(
-  `Test stack: frontend http://localhost:${frontendPort}, backend http://localhost:${backendPort}`,
+const grpc = spawn(
+  process.execPath,
+  [
+    "--import=tsx",
+    "--import=extensionless/register",
+    path.join(repoRoot, "server", "app", "grpc.ts"),
+  ],
+  { cwd: repoRoot, env: grpcEnv, stdio: "inherit" },
 );
+track(grpc);
+
+try {
+  await waitForPort(grpcHost, grpcPort);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "gRPC service did not start");
+  stop(1);
+}
+
+if (!stopping) {
+  const backend = spawn(
+    process.execPath,
+    [
+      "--import=tsx",
+      "--import=extensionless/register",
+      path.join(repoRoot, "server", "app", "index.ts"),
+    ],
+    { cwd: repoRoot, env: childEnv, stdio: "inherit" },
+  );
+  track(backend);
+
+  const frontend = spawn(
+    process.execPath,
+    [
+      path.join(
+        repoRoot,
+        "frontend",
+        "node_modules",
+        "next",
+        "dist",
+        "bin",
+        "next",
+      ),
+      "dev",
+      "--hostname",
+      "localhost",
+      "--port",
+      frontendPort,
+    ],
+    { cwd: path.join(repoRoot, "frontend"), env: frontendEnv, stdio: "inherit" },
+  );
+  track(frontend);
+}
+
+if (!stopping) {
+  console.log(
+    `Test stack: frontend http://localhost:${frontendPort}, backend http://localhost:${backendPort}, persistence gRPC ${grpcHost}:${grpcPort}`,
+  );
+}
