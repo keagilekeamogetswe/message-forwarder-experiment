@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-grpc
+  labels:
+    app: chat-grpc
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: chat-grpc
+  template:
+    metadata:
+      labels:
+        app: chat-grpc
+    spec:
+      containers:
+        - name: chat-grpc
+          image: chat:latest
+          imagePullPolicy: IfNotPresent
+          command: ["npm", "run", "serve:grpc"]
+          ports:
+            - name: grpc
+              containerPort: 50052
+          env:
+            - name: CHAT_GRPC_PORT
+              value: "50052"
+          envFrom:
+            - secretRef:
+                name: chat-persistence-secrets
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-grpc
+spec:
+  type: ClusterIP
+  selector:
+    app: chat-grpc
+  ports:
+    - name: grpc
+      port: 50052
+      targetPort: grpc
