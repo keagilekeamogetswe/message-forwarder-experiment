@@ -2,7 +2,7 @@ import type { MessageStruct } from "@/model/message";
 import { GroupMessageActions } from "@/actions/message/group.action";
 import { PrimaryMessageActions } from "@/actions/message/primary.action";
 import { RoomMessageActions } from "@/actions/message/room.actions";
-import MessageRepository, { COLLECTION_NAMES } from "@/repository/mongo/message";
+import { ChatPersistenceClient } from "@/grpc-clients/chat.persistence";
 import type { ObjectId } from "mongodb";
 
 export type MessageDestinationType = "room" | "primary" | "group";
@@ -75,9 +75,7 @@ export const SendMessageAction = {
     }
 
     for (const [type, messages] of destinations) {
-      const collection =
-        type === "room" ? COLLECTION_NAMES.room : COLLECTION_NAMES.primary;
-      if (!(await MessageRepository.persistMessages(collection, messages))) {
+      if (!(await ChatPersistenceClient.execute<boolean>("messages.persist_many", { type, messages }))) {
         throw new Error("Messages could not be persisted");
       }
     }
