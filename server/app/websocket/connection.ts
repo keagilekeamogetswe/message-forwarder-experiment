@@ -1,7 +1,7 @@
 import { WSMessageEventHandler } from "./massage";
 import { WSClient } from "./types/ws.client";
 import { ClientRegistry } from "./services/client.registry";
-import { MessageEventsRepository } from "@/repository/mongo/message.items.event";
+import { MessageEventsClient } from "@/grpc-clients/message.events";
 import { MessageEventRetriveEventHandler } from "./channels/chat/message.events";
 import { PrimaryMessageActions } from "@/actions/message/primary.action";
 import { GroupMessageActions } from "@/actions/message/group.action";
@@ -40,7 +40,7 @@ export function WSConnectionEvent(ws: WSClient) {
 
 async function restorePendingItems(ws: WSClient): Promise<void> {
   const user_id = ws.user.user_id;
-  const message_events = await MessageEventsRepository.get(user_id);
+  const message_events = await MessageEventsClient.get(user_id);
   MessageEventRetriveEventHandler(user_id, message_events);
 
   const [pending_messages, pending_group_messages] = await Promise.all([
