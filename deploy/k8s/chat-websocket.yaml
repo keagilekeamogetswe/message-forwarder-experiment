@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-websocket
+  labels:
+    app: chat-websocket
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: chat-websocket
+  template:
+    metadata:
+      labels:
+        app: chat-websocket
+    spec:
+      containers:
+        - name: chat-websocket
+          image: chat:latest
+          imagePullPolicy: IfNotPresent
+          command: ["npm", "run", "serve:websocket"]
+          ports:
+            - name: http-ws
+              containerPort: 4000
+          env:
+            - name: HTTP_PORT
+              value: "4000"
+            - name: CHAT_GRPC_HOST
+              value: chat-grpc
+            - name: CHAT_GRPC_PORT
+              value: "50052"
+          envFrom:
+            - secretRef:
+                name: chat-websocket-secrets
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http-ws
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http-ws
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-websocket
+spec:
+  type: ClusterIP
+  selector:
+    app: chat-websocket
+  ports:
+    - name: http-ws
+      port: 4000
+      targetPort: http-ws
