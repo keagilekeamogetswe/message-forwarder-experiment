@@ -1,6 +1,10 @@
 # Server
 
-The server is an Express HTTP service and a `ws` WebSocket service in one Node.js process. It issues short-lived WebSocket cookies, validates upgrades, routes protocol actions, persists messages and progress, and restores pending items when users reconnect.
+The server runs as two independently deployable processes. The WebSocket process
+authenticates connections and handles realtime delivery; it calls the chat gRPC
+service for persistence, retrieval, message events, and group state. The gRPC
+process owns MongoDB access. See [the Kubernetes deployment notes](../deploy/k8s/README.md)
+and the [chat persistence clients](app/grpc-clients/README.md).
 
 ## Runtime flow
 
@@ -11,16 +15,16 @@ The server is an Express HTTP service and a `ws` WebSocket service in one Node.j
 5. [app/websocket/services/channel.ts](app/websocket/services/channel.ts) dispatches chat, message-event, and group operations to their handlers.
 6. Handlers call [app/actions/](app/actions/README.md); actions apply the use-case rules and call [app/repository/](app/repository/README.md) for MongoDB or Redis operations.
 
-## Message and group behavior
+The delivery notes describe the current implementation and the scope discussed so far. They do not define read receipts; that behavior is intentionally left for later direction.
 
-The shared send action routes `#user` to direct messages, `@room` to rooms, and `$groupId` to groups. Direct messages can be sent live or queued in MongoDB for connection-time restoration. Rooms and groups are persisted. Group delivery progress is stored per group; pending invitations use an `offset` and a `coverage` cursor in `user_progression` and expire after 64 days.
+## Message reactions
 
-Group catch-up advances invite coverage only when a WebSocket write succeeds. That cursor is internal progress and does not create a group delivered event. Group messages use sent status feedback; read and delivered group events are suppressed.
-
-## Tests and design notes
-
-- [Test overview](test/README.md)
-- [Message delivery behavior](docs/message-delivery/README.md)
-- [Open protocol questions](docs/message-delivery/QUESTIONS.md)
-
-Integration tests use the root `.test.env` and require the configured MongoDB and Redis services. Run them from the repository root with `npm test`.
+Send `message_reaction / set` with `{ message_uuid, reaction: "like", active }`.
+The active flag makes retries safe: `true` applies the like and `false` removes
+it. `message_reaction / updated` is sent to online direct-message participants
+or current group members with the updated count. Reaction types are defined in
+`app/model/message.reaction.ts` and stored as separate user/message/type records
+in MongoDB. Direct messages also get a small sender/recipient reference so the
+reaction can still be authorized after delivery removes the message body. Room
+reactions are currently rejected because this server does not yet have a room
+membership source for access checks.
