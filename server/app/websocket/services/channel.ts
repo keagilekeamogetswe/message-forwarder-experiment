@@ -3,12 +3,18 @@ import ChatBulkSendEventHandler from "@/websocket/channels/chat/bulk-send.handle
 import { MessageReadItemsEventHandler } from "@/websocket/channels/chat/message.events";
 import { IChannel } from "@/websocket/types/ws.router";
 import { GroupEventHandler } from "@/websocket/channels/group/group.handler";
+import { MessageReactionEventHandler } from "@/websocket/channels/chat/reactions.handler";
 
 export const ChannelRegistry: Record<string, IChannel> = {
   chat: {
     actions: {
       send: ChatSendEventHandler,
       bulk_send: ChatBulkSendEventHandler,
+    },
+  },
+  message_reaction: {
+    actions: {
+      set: MessageReactionEventHandler,
     },
   },
   message_event: {
