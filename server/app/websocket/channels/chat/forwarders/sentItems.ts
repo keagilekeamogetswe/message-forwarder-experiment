@@ -1,5 +1,5 @@
 import { CreateMessageForwarder } from "@/websocket/services/message.forwarder";
-import { MessageEventsRepository } from "@/repository/mongo/message.items.event";
+import { MessageEventsClient } from "@/grpc-clients/message.events";
 import { MessageStruct, SentItem } from "@/model/message";
 
 export const SendItemForwarder = (
@@ -21,7 +21,7 @@ export const SendItemForwarder = (
     }, // The information we was to send
     () => console.log("Messages arrived at destination..."), //Means client is live on the websocket to have recieved this
     async () => {
-      const message_saved = await MessageEventsRepository.sentItems.persist(
+      const message_saved = await MessageEventsClient.sentItems.persist(
         sender_id,
         sent_items,
       ); //Client not live so the sent items are persisted to the database
