@@ -1,5 +1,5 @@
 import { CreateMessageForwarder } from "@/websocket/services/message.forwarder";
-import { MessageEventsRepository } from "@/repository/mongo/message.items.event";
+import { MessageEventsClient } from "@/grpc-clients/message.events";
 import { ReadItem } from "@/model/message";
 
 export const ReadItemForwarder = (
@@ -20,7 +20,7 @@ export const ReadItemForwarder = (
     }, // The information we was to send
     () => console.log("Messages arrived at destination..."), //Means client is live on the websocket to have recieved this
     async () => {
-      const message_saved = await MessageEventsRepository.readItems.persist(
+      const message_saved = await MessageEventsClient.readItems.persist(
         sender_id,
         message_ids,
         recipient_id,
