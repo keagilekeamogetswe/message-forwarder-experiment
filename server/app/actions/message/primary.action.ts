@@ -1,21 +1,10 @@
-import { MessageStruct } from "@/model/message";
-import { MessageActions } from "@/model/message.actions";
-import MessageRepository, {
-  COLLECTION_NAMES,
-} from "@/repository/mongo/message";
-import { ObjectId } from "mongodb";
+import type { MessageStruct } from "@/model/message";
+import type { MessageActions } from "@/model/message.actions";
+import { ChatPersistenceClient } from "@/grpc-clients/chat.persistence";
+import type { ObjectId } from "mongodb";
 
-export const PrimaryMessageActions: MessageActions = (() => {
-  const collection_name = COLLECTION_NAMES.primary;
-
-  return {
-    persistMessage: (message: MessageStruct) =>
-      MessageRepository.persistMessage(collection_name, message),
-
-    acknowledgeMessages: (user_id: string, message_ids: ObjectId[]) =>
-      MessageRepository.removeMessages(collection_name, message_ids),
-
-    readMessages: (user_id: string) =>
-      MessageRepository.readMessages(collection_name, user_id),
-  };
-})();
+export const PrimaryMessageActions: MessageActions = {
+  persistMessage: (message: MessageStruct) => ChatPersistenceClient.execute<boolean>("primary.persist", { message }),
+  acknowledgeMessages: (user_id: string, message_ids: ObjectId[]) => ChatPersistenceClient.execute<number>("primary.acknowledge", { user_id, message_ids }),
+  readMessages: (user_id: string) => ChatPersistenceClient.execute<MessageStruct[]>("primary.read", { user_id }),
+};
