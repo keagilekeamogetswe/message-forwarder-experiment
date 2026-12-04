@@ -1,0 +1,9 @@
+.git
+.vscode
+node_modules
+frontend
+client
+logs
+.test.env
+.env*
+server/app/config/tls/certs
