@@ -7,11 +7,11 @@ import type {
 } from "@/model/message";
 import { SendMessageAction, type RoutedMessage } from "@/actions/send.message";
 import { GroupMessageActions } from "@/actions/message/group.action";
-import { COLLECTION_NAMES } from "@/repository/mongo/message";
 import { CreateMessageForwarder } from "@/websocket/services/message.forwarder";
 import { DeliveredItemForwarder } from "./forwarders/deliveredItems";
 import type { WSClient } from "@/websocket/types/ws.client";
 import type { WSMessage } from "@/websocket/types/ws.router";
+import { deliverGroupMessagesLive } from "./group-delivery";
 
 function isBulkPayload(payload: unknown): payload is ClientBulkMessagePayload {
   if (!payload || typeof payload !== "object") return false;
@@ -87,6 +87,17 @@ const ChatBulkSendEventHandler = async (
     const failure = groupPersistence.get(entry.message.message.message_uuid);
     if (failure === null) results[entry.index].status = "sent";
     else results[entry.index].error = failure ?? "Message could not be persisted";
+  }
+
+  try {
+    await deliverGroupMessagesLive(
+      groupMessages
+        .filter(({ index }) => results[index].status === "sent")
+        .map(({ message }) => message.message),
+      ws.user.user_id,
+    );
+  } catch (error) {
+    console.error("Could not deliver bulk group messages live; they remain available for reconnect:", error);
   }
 
   for (const type of ["primary", "room"] as const) {
