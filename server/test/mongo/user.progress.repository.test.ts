@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { ObjectId } from "mongodb";
 
 import Database from "@/db";
-import { GroupProgress } from "@/repository/mongo/groups/user.progress";
+import { GroupProgress } from "@/repository/mongo/user.progress";
 import { UserGroupProgress } from "@/repository/mongo/groups/models/user.progress";
 
 describe("Testing the use cases in Group Progress", () => {
