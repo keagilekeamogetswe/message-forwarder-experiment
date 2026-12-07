@@ -8,6 +8,7 @@ import { GroupMessageActions } from "@/actions/message/group.action";
 import { CreateMessageForwarder } from "./services/message.forwarder";
 import { DeliveredItemForwarder } from "./channels/chat/forwarders/deliveredItems";
 import { ObjectId } from "mongodb";
+import { restoreRoomDelivery } from "./channels/room/room-delivery";
 
 export function WSConnectionEvent(ws: WSClient) {
   const user = ws.user;
@@ -35,6 +36,9 @@ export function WSConnectionEvent(ws: WSClient) {
 
   void restorePendingItems(ws).catch((error) => {
     console.error(`Failed to restore pending items for ${user.user_id}:`, error);
+  });
+  void restoreRoomDelivery(ws).catch((error) => {
+    console.error(`Failed to restore room messages for ${user.user_id}:`, error);
   });
 }
 
