@@ -32,15 +32,15 @@ Group membership, roles, and invite progress are coordinated by group actions an
 
 ## Room messaging
 
-Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. Rooms are currently open to authenticated clients who know the room ID. Clients fetch messages on demand and reuse a stable `device_id` across reconnects. Each user, device, and room has independent progress.
+Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. Rooms are currently open to authenticated clients who know the room ID. Clients fetch messages on demand. The server uses the authenticated `user_id` to resume from that user’s room cursor across sessions and devices.
 
 | WebSocket action on `room` | Payload | Response action |
 | --- | --- | --- |
-| `read` | `room_id` without the `@` prefix, `device_id`, optional `limit` from 1 to 100 (default 50) | `messages` |
-| `acknowledge` | `room_id`, `device_id`, `through` set to the last received message’s `_id` | `acknowledged` |
-| `mark_read` | `room_id`, `device_id`, `through` set to the last read message’s `_id` | `marked_read` |
+| `read` | `room_id` without the `@` prefix, optional `limit` from 1 to 100 (default 50) | `messages` |
+| `acknowledge` | `room_id`, `through` set to the last received message’s `_id` | `acknowledged` |
+| `mark_read` | `room_id`, `through` set to the last read message’s `_id` | `marked_read` |
 
-Pages contain `messages`, `has_more`, `acknowledged_through`, and `read_through`. Acknowledge only after receiving all messages through the supplied ID. To fetch the next page, wait for the acknowledgement response, then call `read` again. Unacknowledged messages can be fetched again after reconnect. Both cursors advance cumulatively and never move backward. Marking a message as read requires that the device has already acknowledged through that message. Room history is retained after acknowledgement.
+Pages contain `messages`, `has_more`, `acknowledged_through`, and `read_through`. Acknowledge only after receiving all messages through the supplied ID. To fetch the next page, wait for the acknowledgement response, then call `read` again. Unacknowledged messages can be fetched again after reconnect. Both cursors advance cumulatively and never move backward. Marking a message as read requires that the user has already acknowledged through that message. Room history is retained after acknowledgement.
 
 ## Local development
 
