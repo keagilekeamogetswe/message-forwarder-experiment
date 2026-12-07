@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb";
 
 import Database from "@/db";
 import { GroupMessageActions } from "@/actions/message/group.action";
-import { GroupProgress } from "@/repository/mongo/groups/user.progress";
+import { GroupProgress } from "@/repository/mongo/user.progress";
 import MessageRepository, {
   COLLECTION_NAMES,
 } from "@/repository/mongo/message";

@@ -59,9 +59,17 @@ async function execute(operation: string, input: any): Promise<unknown> {
     case "primary.acknowledge": return PrimaryMessageActions.acknowledgeMessages(input.user_id, input.message_ids);
     case "primary.read": return PrimaryMessageActions.readMessages(input.user_id);
     case "room.persist": return RoomMessageActions.persistMessage(input.message);
+    case "room.read": return RoomMessageActions.readMessages(input.client, input.limit);
+    case "room.acknowledge": return RoomMessageActions.acknowledge(input.client, input.through);
+    case "room.mark_read": return RoomMessageActions.markRead(input.client, input.through);
     case "messages.persist_many": {
-      const collection = input.type === "room" ? COLLECTION_NAMES.room : COLLECTION_NAMES.primary;
-      const persisted = await MessageRepository.persistMessages(collection, input.messages);
+      if (input.type === "room") {
+        for (const message of input.messages) {
+          if (!await RoomMessageActions.persistMessage(message)) return false;
+        }
+        return true;
+      }
+      const persisted = await MessageRepository.persistMessages(COLLECTION_NAMES.primary, input.messages);
       if (persisted && input.type === "primary") {
         await Promise.all(input.messages.map((message: any) =>
           MessageReactionsRepository.registerPrimaryTarget(

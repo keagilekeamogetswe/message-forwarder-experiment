@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import GroupParticipants, { type GroupRole } from "@/repository/mongo/groups/group.participants";
 import GroupRegistry from "@/repository/mongo/groups/group.registry";
-import { UserProgression } from "@/repository/mongo/groups/user.progress";
+import { UserProgression } from "@/repository/mongo/user.progress";
 import MessageRepository, { COLLECTION_NAMES } from "@/repository/mongo/message";
 import type { MessageStruct } from "@/model/message";
 

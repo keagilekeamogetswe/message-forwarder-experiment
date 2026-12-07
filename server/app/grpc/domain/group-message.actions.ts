@@ -1,5 +1,5 @@
 import { MessageStruct } from "@/model/message";
-import { GroupProgress } from "@/repository/mongo/groups/user.progress";
+import { GroupProgress } from "@/repository/mongo/user.progress";
 import MessageRepository, {
   COLLECTION_NAMES,
 } from "@/repository/mongo/message";

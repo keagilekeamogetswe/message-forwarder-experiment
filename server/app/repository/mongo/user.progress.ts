@@ -1,9 +1,10 @@
 import Database from "@/db";
-import { ObjectId, type Collection } from "mongodb";
+import { MongoServerError, ObjectId, type Collection } from "mongodb";
 import type {
   GroupInviteProgress,
   UserProgression as UserProgressionRecord,
-} from "./models/user.progress";
+} from "./groups/models/user.progress";
+import type { RoomClient, RoomProgress } from "@/model/room";
 
 export const USER_PROGRESSION_COLLECTION = "user_progression";
 const LEGACY_PROGRESS_COLLECTION = "user_group_progress";
@@ -277,3 +278,53 @@ export const UserProgression = (() => {
 
 // Backward-compatible symbol for current message action call sites.
 export const GroupProgress = UserProgression;
+
+type RoomProgressRecord = {
+  _id: string;
+  acknowledged_through?: ObjectId;
+  read_through?: ObjectId;
+};
+
+function roomProgressKey({ user_id, room_id }: RoomClient): string {
+  return JSON.stringify([user_id, room_id]);
+}
+
+function roomProgress(record: RoomProgressRecord | null): RoomProgress {
+  return {
+    acknowledged_through: record?.acknowledged_through ?? null,
+    read_through: record?.read_through ?? null,
+  };
+}
+
+export const RoomProgression = {
+  async get(client: RoomClient): Promise<RoomProgress> {
+    const collection = await Database.getMongoCollection<RoomProgressRecord>("room_message_progress");
+    return roomProgress(await collection.findOne({ _id: roomProgressKey(client) }));
+  },
+
+  async acknowledge(client: RoomClient, through: ObjectId): Promise<RoomProgress> {
+    const collection = await Database.getMongoCollection<RoomProgressRecord>("room_message_progress");
+    const filter = { _id: roomProgressKey(client) };
+    const update = { $max: { acknowledged_through: through } };
+    try {
+      return roomProgress(await collection.findOneAndUpdate(
+        filter, update, { upsert: true, returnDocument: "after" },
+      ));
+    } catch (error) {
+      if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
+      return roomProgress(await collection.findOneAndUpdate(
+        filter, update, { returnDocument: "after" },
+      ));
+    }
+  },
+
+  async markRead(client: RoomClient, through: ObjectId): Promise<RoomProgress | null> {
+    const collection = await Database.getMongoCollection<RoomProgressRecord>("room_message_progress");
+    const record = await collection.findOneAndUpdate(
+      { _id: roomProgressKey(client), acknowledged_through: { $gte: through } },
+      { $max: { read_through: through } },
+      { returnDocument: "after" },
+    );
+    return record && roomProgress(record);
+  },
+};
