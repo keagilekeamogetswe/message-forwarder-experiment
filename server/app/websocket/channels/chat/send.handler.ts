@@ -15,6 +15,7 @@ import { SendMessageAction, type RoutedMessage } from "@/actions/send.message";
 import { MessageReactionsClient } from "@/grpc-clients/message.reactions";
 import { ObjectId } from "mongodb";
 import { deliverGroupMessagesLive } from "./group-delivery";
+import { publishRoomDelivery } from "../room/room-delivery";
 
 function isInitialMessagePayload(
   payload: unknown,
@@ -45,7 +46,8 @@ function getPersistenceError(error: unknown): string {
   const detail = error instanceof Error && "details" in error
     ? String((error as Error & { details?: unknown }).details ?? error.message)
     : error instanceof Error ? error.message : "";
-  if (detail.includes("User is not part of the specified group") || detail.includes("Invalid group recipient ID")) {
+  if (detail.includes("User is not part of the specified group") || detail.includes("Invalid group recipient ID") ||
+      detail.includes("Room membership is required")) {
     return detail;
   }
 
@@ -132,6 +134,7 @@ const ChatSendEventHandler = async (
     }
     return;
   }
+  await publishRoomDelivery(routed.recipient_id);
   await SendItemForwarder(ws.user.user_id, [routed.message])();
 };
 
