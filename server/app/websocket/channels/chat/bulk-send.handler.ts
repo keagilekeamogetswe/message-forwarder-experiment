@@ -100,16 +100,24 @@ const ChatBulkSendEventHandler = async (
     console.error("Could not deliver bulk group messages live; they remain available for reconnect:", error);
   }
 
-  for (const type of ["primary", "room"] as const) {
-    const entries = routed.filter(({ message }) => message.type === type);
-    if (!entries.length) continue;
+  const primaryEntries = routed.filter(({ message }) => message.type === "primary");
+  if (primaryEntries.length) {
     try {
-      await SendMessageAction.persistMany(entries.map(({ message }) => message));
-      for (const entry of entries) results[entry.index].status = "sent";
+      await SendMessageAction.persistMany(primaryEntries.map(({ message }) => message));
+      for (const entry of primaryEntries) results[entry.index].status = "sent";
     } catch {
-      for (const entry of entries) {
+      for (const entry of primaryEntries) {
         results[entry.index].error = "Message could not be persisted";
       }
+    }
+  }
+
+  for (const { index, message } of routed.filter(({ message }) => message.type === "room")) {
+    try {
+      await SendMessageAction.persist(message);
+      results[index].status = "sent";
+    } catch {
+      results[index].error = "Message could not be persisted";
     }
   }
 
