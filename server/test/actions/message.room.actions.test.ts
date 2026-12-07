@@ -10,7 +10,7 @@ describe("RoomMessageActions", () => {
   const room_id = randomUUID();
   const otherRoom = randomUUID();
   const user_id = randomUUID();
-  const client = { user_id, room_id, device_id: "phone" };
+  const client = { user_id, room_id };
 
   function message(recipient_id = room_id): MessageStruct {
     return {
@@ -30,14 +30,14 @@ describe("RoomMessageActions", () => {
       const progress = await Database.getMongoCollection<{ _id: string }>("room_message_progress");
       await Promise.all([
         messages.deleteMany({ recipient_id: { $in: [room_id, otherRoom] } }),
-        progress.deleteOne({ _id: JSON.stringify([user_id, room_id, client.device_id]) }),
+        progress.deleteOne({ _id: JSON.stringify([user_id, room_id]) }),
       ]);
     } finally {
       await Database.closeConnections();
     }
   });
 
-  it("resumes after acknowledgement while preserving history for other clients", async () => {
+  it("shares cursors across sessions while preserving history for other users", async () => {
     const messages = await Database.getMongoCollection<MessageStruct>(COLLECTION_NAMES.room);
     const legacy = await messages.insertOne(message());
     await Promise.all(Array.from({ length: 6 }, () => RoomMessageActions.persistMessage(message())));
@@ -63,15 +63,17 @@ describe("RoomMessageActions", () => {
     expect((await RoomMessageActions.markRead(client, legacy.insertedId))?.read_through).toEqual(through);
 
     await RoomMessageActions.persistMessage(message());
-    const remaining = await RoomMessageActions.readMessages(client, 100);
+    const remaining = await RoomMessageActions.readMessages({ user_id, room_id }, 100);
     expect(remaining.messages).toHaveLength(6);
     expect(remaining.has_more).toBe(false);
     expect(remaining.read_through).toEqual(through);
     expect(remaining.messages.every(({ _id }) => _id!.toHexString() > through.toHexString())).toBe(true);
-    for (const otherClient of [{ ...client, device_id: "desktop" }, { ...client, user_id: "other-user" }]) {
-      const history = await RoomMessageActions.readMessages(otherClient, 100);
-      expect(history.messages).toHaveLength(8);
-      expect(history.acknowledged_through).toBeNull();
-    }
+    const history = await RoomMessageActions.readMessages({ ...client, user_id: "other-user" }, 100);
+    expect(history.messages).toHaveLength(8);
+    expect(history.acknowledged_through).toBeNull();
+
+    const separateRoom = await RoomMessageActions.readMessages({ ...client, room_id: otherRoom }, 100);
+    expect(separateRoom.messages).toHaveLength(1);
+    expect(separateRoom.acknowledged_through).toBeNull();
   });
 });
