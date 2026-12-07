@@ -13,6 +13,7 @@ import { startHeartbeat } from "./websocket/heartbeat";
 import { WSAccessRoute } from "./ws.access.token.route";
 import { connectRedis, redis } from "./redis";
 import { ChatPersistenceClient } from "./grpc-clients/chat.persistence";
+import { startRoomDelivery, stopRoomDelivery } from "./websocket/channels/room/room-delivery";
 
 const app = express();
 
@@ -53,6 +54,7 @@ const HTTP_PORT = Number(process.env.HTTP_PORT ?? 3000);
 
 try {
   await connectRedis();
+  await startRoomDelivery();
 } catch (error) {
   console.error("Unable to connect to Redis; server startup aborted:", error);
   process.exit(1);
@@ -70,6 +72,7 @@ async function shutdown() {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   wss.close();
   ChatPersistenceClient.close();
+  await stopRoomDelivery();
   if (redis.isOpen) await redis.quit();
 }
 process.once("SIGTERM", () => void shutdown());
