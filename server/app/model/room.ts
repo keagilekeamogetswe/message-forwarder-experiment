@@ -4,7 +4,6 @@ import type { MessageStruct } from "./message";
 export type RoomClient = {
   user_id: string;
   room_id: string;
-  device_id: string;
 };
 
 export type RoomProgress = {
