@@ -15,7 +15,7 @@ export async function WSUpgradeEvent(
   wss: WebSocketServer,
 ) {
   let lockJti: string | undefined;
-  let lockOwner: string | undefined;
+  let lockOwner: string | null | undefined;
   let lockUserId: string | undefined;
 
   try {

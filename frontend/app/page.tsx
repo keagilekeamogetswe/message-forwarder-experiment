@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   MessageDirectoryService,
   type ChatSummary,
@@ -439,6 +440,7 @@ export default function Home() {
               Connect
             </button>
           </form>
+          <Link href="/rooms" className="mt-4 inline-block text-sm font-medium text-indigo-700">Room studio</Link>
         </section>
       </main>
     );
@@ -467,6 +469,7 @@ export default function Home() {
             </button>
           </div>
           <div className="flex-1 overflow-y-auto p-3">
+            <Link href="/rooms" className="mb-3 block rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-indigo-700">Room studio</Link>
             <section className="mb-5 rounded-xl border border-slate-200 p-3">
               <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">Groups</h2>
               <form className="mt-3 flex gap-2" onSubmit={createGroup}>

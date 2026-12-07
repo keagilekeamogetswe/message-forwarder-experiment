@@ -32,6 +32,22 @@ async function invites() {
 }
 
 export const RoomUsers = {
+  async listForUser(user_id: string) {
+    return (await invites()).find({ user_id, active: true }).toArray();
+  },
+
+  async getInvite(invite_id: ObjectId, user_id: string) {
+    return (await invites()).findOne({ _id: invite_id, user_id, active: true });
+  },
+
+  async participantIds(room_id: string): Promise<string[]> {
+    const members = await (await invites()).find(
+      { room_id, active: true, accepted_at: { $exists: true } },
+      { projection: { user_id: 1 } },
+    ).toArray();
+    return members.map(({ user_id }) => user_id);
+  },
+
   inviteParticipant: {
     async byUserId(room_id: string, user_id: string, display_name: string): Promise<ObjectId | null> {
       const name = display_name.trim();

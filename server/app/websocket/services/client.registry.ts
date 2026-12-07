@@ -13,7 +13,7 @@ export const ClientRegistry = (() => {
     remove(ws: WSClient) {
       if (!ws.user) return;
 
-      clients.delete(ws.user.user_id);
+      if (clients.get(ws.user.user_id) === ws) clients.delete(ws.user.user_id);
     },
 
     get(userId: string) {

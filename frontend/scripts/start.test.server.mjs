@@ -29,7 +29,7 @@ const { default: jwt } = await import(
   pathToFileURL(path.join(repoRoot, "utility", "jwt.ts"))
 );
 const testToken = await jwt.sign(
-  { user_id: process.env.WS_TEST_USER_ID ?? "test-user" },
+  { user_id: process.env.WS_TEST_USER_ID ?? "test-user", account_type: "primary" },
   "24h",
   privateKey,
 );

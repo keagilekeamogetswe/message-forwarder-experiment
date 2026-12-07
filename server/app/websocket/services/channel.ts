@@ -34,6 +34,10 @@ export const ChannelRegistry: Record<string, IChannel> = {
   },
   room: {
     actions: {
+      list: RoomEventHandler,
+      create: RoomEventHandler,
+      invite: RoomEventHandler,
+      accept: RoomEventHandler,
       read: RoomEventHandler,
       acknowledge: RoomEventHandler,
       mark_read: RoomEventHandler,

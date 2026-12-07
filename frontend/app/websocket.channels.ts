@@ -2,6 +2,7 @@ import {
   MessageDirectoryService,
   type IncomingChatMessage,
 } from "./message.directory";
+import { storeRoomMessages, type RoomMessage } from "./room.history";
 
 export type IncomingWebSocketMessage = {
   channel: string;
@@ -91,6 +92,13 @@ registerWebSocketHandler("chat", "message", ({ payload }) => {
     MessageDirectoryService.addIncomingMessage(
       payload as unknown as IncomingChatMessage,
     );
+  }
+});
+
+registerWebSocketHandler("room", "delivery", ({ payload }) => {
+  if (isRecord(payload) && typeof payload.user_id === "string" &&
+      typeof payload.room_id === "string" && Array.isArray(payload.messages)) {
+    storeRoomMessages(payload.user_id, payload.room_id, payload.messages as RoomMessage[]);
   }
 });
 

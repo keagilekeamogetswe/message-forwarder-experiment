@@ -32,10 +32,16 @@ Group membership, roles, and invite progress are coordinated by group actions an
 
 ## Room messaging
 
-Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. Rooms are currently open to authenticated clients who know the room ID. Clients fetch messages on demand. The server uses the authenticated `user_id` to resume from that user’s room cursor across sessions and devices.
+Open **Room studio** at `/rooms` in the playground. Room creation requires a signed `account_type: "primary"` claim; the local test launcher includes it in its bootstrap token. Studio rooms are available to the owner and users who accept an invitation. Older `@room-id` streams remain accessible by ID.
+
+Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. The server persists messages before publishing a delivery notification. Connected studio room members receive `room / delivery` pages in order. The server advances the authenticated user’s delivery cursor after a successful socket write and reports the new value in `room / delivery_progress`. Pending studio messages resume on reconnect. The delivery cursor is shared across sessions and devices. Marking messages as read remains an explicit client action.
 
 | WebSocket action on `room` | Payload | Response action |
 | --- | --- | --- |
+| `list` | Empty | `list` with joined rooms, pending invites, and creation eligibility |
+| `create` | `name` | `created` |
+| `invite` | `room_id`, `user_id`, `display_name` | `invited` |
+| `accept` | `invite_id` | `accepted` |
 | `read` | `room_id` without the `@` prefix, optional `limit` from 1 to 100 (default 50) | `messages` |
 | `acknowledge` | `room_id`, `through` set to the last received message’s `_id` | `acknowledged` |
 | `mark_read` | `room_id`, `through` set to the last read message’s `_id` | `marked_read` |
