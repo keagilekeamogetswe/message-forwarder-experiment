@@ -12,6 +12,7 @@ import { DeliveredItemForwarder } from "./forwarders/deliveredItems";
 import type { WSClient } from "@/websocket/types/ws.client";
 import type { WSMessage } from "@/websocket/types/ws.router";
 import { deliverGroupMessagesLive } from "./group-delivery";
+import { publishRoomDelivery } from "../room/room-delivery";
 
 function isBulkPayload(payload: unknown): payload is ClientBulkMessagePayload {
   if (!payload || typeof payload !== "object") return false;
@@ -112,14 +113,17 @@ const ChatBulkSendEventHandler = async (
     }
   }
 
+  const rooms = new Set<string>();
   for (const { index, message } of routed.filter(({ message }) => message.type === "room")) {
     try {
       await SendMessageAction.persist(message);
       results[index].status = "sent";
+      rooms.add(message.recipient_id);
     } catch {
       results[index].error = "Message could not be persisted";
     }
   }
+  await Promise.all([...rooms].map(publishRoomDelivery));
 
   // Primary copies are persisted first, then delivered live when possible.
   // Failed/offline sends remain available to connection-time restoration.
