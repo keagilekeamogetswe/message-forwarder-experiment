@@ -11,13 +11,12 @@ export async function RoomEventHandler(data: WSMessage, ws: WSClient): Promise<v
     }
   }
 
-  const { room_id, device_id, through, limit = 50 } = data.payload ?? {};
-  if (typeof room_id !== "string" || !room_id.trim() ||
-      typeof device_id !== "string" || !device_id.trim() || device_id.length > 128) {
-    return send("error", { message: "A room_id and stable device_id are required" });
+  const { room_id, through, limit = 50 } = data.payload ?? {};
+  if (typeof room_id !== "string" || !room_id.trim()) {
+    return send("error", { message: "A room_id is required" });
   }
-  const client = { user_id: ws.user.user_id, room_id: room_id.trim(), device_id: device_id.trim() };
-  const context = { room_id: client.room_id, device_id: client.device_id };
+  const context = { room_id: room_id.trim() };
+  const client = { user_id: ws.user.user_id, ...context };
 
   try {
     if (data.action === "read") {
