@@ -285,8 +285,8 @@ type RoomProgressRecord = {
   read_through?: ObjectId;
 };
 
-function roomProgressKey({ user_id, room_id, device_id }: RoomClient): string {
-  return JSON.stringify([user_id, room_id, device_id]);
+function roomProgressKey({ user_id, room_id }: RoomClient): string {
+  return JSON.stringify([user_id, room_id]);
 }
 
 function roomProgress(record: RoomProgressRecord | null): RoomProgress {
