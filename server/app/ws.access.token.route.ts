@@ -20,7 +20,7 @@ export const WSAccessRoute = Router().get("/wsaccess", async (req, res) => {
   try {
     const jti = crypto.randomUUID();
     const token = await JWTHelper.sign(
-      { user_id },
+      { user_id, account_type: req.user?.account_type },
       "2m",
       process.env.JWT_ACCESS_TOKEN_PRIVATE_KEY!,
       jti,
