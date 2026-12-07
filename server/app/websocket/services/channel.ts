@@ -4,6 +4,7 @@ import { MessageReadItemsEventHandler } from "@/websocket/channels/chat/message.
 import { IChannel } from "@/websocket/types/ws.router";
 import { GroupEventHandler } from "@/websocket/channels/group/group.handler";
 import { MessageReactionEventHandler } from "@/websocket/channels/chat/reactions.handler";
+import { RoomEventHandler } from "@/websocket/channels/room/room.handler";
 
 export const ChannelRegistry: Record<string, IChannel> = {
   chat: {
@@ -29,6 +30,13 @@ export const ChannelRegistry: Record<string, IChannel> = {
       invite: GroupEventHandler,
       accept: GroupEventHandler,
       promote: GroupEventHandler,
+    },
+  },
+  room: {
+    actions: {
+      read: RoomEventHandler,
+      acknowledge: RoomEventHandler,
+      mark_read: RoomEventHandler,
     },
   },
 };
