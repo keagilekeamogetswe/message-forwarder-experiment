@@ -1,5 +1,6 @@
 ﻿import Database from "@/db";
 import { MongoServerError, ObjectId } from "mongodb";
+import type { RoomInviteRole } from "@/model/room.studio";
 
 type RoomInvite = {
   _id?: ObjectId;
@@ -7,6 +8,7 @@ type RoomInvite = {
   user_id: string;
   active: boolean;
   display_name?: string;
+  role?: RoomInviteRole;
   invited_at: Date;
   accepted_at?: Date;
   cancelled_at?: Date;
@@ -49,7 +51,7 @@ export const RoomUsers = {
   },
 
   inviteParticipant: {
-    async byUserId(room_id: string, user_id: string, display_name: string): Promise<ObjectId | null> {
+    async byUserId(room_id: string, user_id: string, display_name: string, role: RoomInviteRole = "member"): Promise<ObjectId | null> {
       const name = display_name.trim();
       if (!name) throw new Error("A display name is required");
       const collection = await invites();
@@ -58,7 +60,7 @@ export const RoomUsers = {
       try {
         invite = await collection.findOneAndUpdate(
           filter,
-          { $setOnInsert: { invited_at: new Date(), display_name: name } },
+          { $setOnInsert: { invited_at: new Date(), display_name: name, role } },
           { upsert: true, returnDocument: "after" },
         );
       } catch (error) {
@@ -72,7 +74,7 @@ export const RoomUsers = {
           { $set: { display_name: name } },
         );
       }
-      return invite && !invite.accepted_at ? invite._id : null;
+      return invite && !invite.accepted_at && (invite.role ?? "member") === role ? invite._id : null;
     },
   },
 
@@ -106,21 +108,18 @@ export const RoomUsers = {
   },
 
   async isParticipant(room_id: string, user_id: string): Promise<boolean> {
-    const collection = await invites();
-    return (
-      (await collection.findOne(
-        { room_id, user_id, active: true, accepted_at: { $exists: true } },
-        { projection: { _id: 1 } },
-      )) !== null
+    return (await this.getParticipant(room_id, user_id)) !== null;
+  },
+
+  async getParticipant(room_id: string, user_id: string) {
+    return (await invites()).findOne(
+      { room_id, user_id, active: true, accepted_at: { $exists: true } },
+      { projection: { display_name: 1, role: 1 } },
     );
   },
 
   async getParticipantDisplayName(room_id: string, user_id: string): Promise<string | null> {
-    const collection = await invites();
-    const participant = await collection.findOne(
-      { room_id, user_id, active: true, accepted_at: { $exists: true } },
-      { projection: { display_name: 1 } },
-    );
+    const participant = await this.getParticipant(room_id, user_id);
     return participant?.display_name ?? null;
   },
 };
