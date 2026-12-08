@@ -1,7 +1,9 @@
 export type RoomMessage = {
   _id: string;
   message_uuid: string;
+  client_id?: string;
   sender_id: string;
+  sender_display_name?: string;
   caption: string;
 };
 
