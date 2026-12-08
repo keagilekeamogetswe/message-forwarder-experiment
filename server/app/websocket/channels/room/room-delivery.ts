@@ -6,14 +6,14 @@ import { ClientRegistry } from "@/websocket/services/client.registry";
 import type { WSClient } from "@/websocket/types/ws.client";
 
 const channel = "chat:room:delivery";
-const legacySubscriptions = new WeakMap<WSClient, Set<string>>();
+const watchedRooms = new WeakMap<WSClient, Set<string>>();
 const queues = new WeakMap<WSClient, Map<string, Promise<void>>>();
 let subscriber: ReturnType<typeof redis.duplicate> | undefined;
 
 export function watchRoom(ws: WSClient, room_id: string) {
-  const rooms = legacySubscriptions.get(ws) ?? new Set<string>();
+  const rooms = watchedRooms.get(ws) ?? new Set<string>();
   rooms.add(room_id);
-  legacySubscriptions.set(ws, rooms);
+  watchedRooms.set(ws, rooms);
 }
 
 async function drain(ws: WSClient, room_id: string) {
@@ -48,15 +48,9 @@ export function enqueueRoomDelivery(ws: WSClient, room_id: string) {
 
 async function deliverHere(room_id: string) {
   const recipients = await RoomStudioClient.recipients(room_id);
-  if (recipients) {
-    for (const user_id of recipients) {
-      const ws = ClientRegistry.get(user_id);
-      if (ws) enqueueRoomDelivery(ws, room_id);
-    }
-    return;
-  }
+  const members = new Set(recipients);
   for (const ws of ClientRegistry.all().values()) {
-    if (legacySubscriptions.get(ws)?.has(room_id)) enqueueRoomDelivery(ws, room_id);
+    if (members.has(ws.user.user_id) || watchedRooms.get(ws)?.has(room_id)) enqueueRoomDelivery(ws, room_id);
   }
 }
 
