@@ -62,7 +62,7 @@ node frontend/scripts/start.test.server.mjs
 
 If the frontend is already running in this checkout, use `node frontend/scripts/start.test.server.mjs --backend-only` to generate the test access token and start the backend and persistence services.
 
-Open `http://localhost:3000` in two browser sessions and connect as different user IDs. The test stack requires the configured MongoDB and Redis services. For a frontend-only session, `cd frontend && npm run dev`; for the backend’s standalone entry point, use the root `npm run serve` script with its required environment configured.
+Open `http://localhost:3000` and create a passwordless playground profile. Name and last name are required. The playground starts a primary session directly, and the browser reuses it to connect with the generated user ID. Use a private browser window for a second test account. The test stack requires MySQL, MongoDB, and Redis. The MySQL schema lives in `server/migrations/mysql` and GitHub Actions applies it with Flyway before running the tests.
 
 Run the Vitest suite from the repository root with `npm test`. Integration tests use `.test.env` and need the configured services available.
 

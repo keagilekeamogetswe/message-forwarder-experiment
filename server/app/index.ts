@@ -11,6 +11,7 @@ import { WSConnectionEvent } from "./websocket/connection";
 import { WSClient } from "./websocket/types/ws.client";
 import { startHeartbeat } from "./websocket/heartbeat";
 import { WSAccessRoute } from "./ws.access.token.route";
+import { PlaygroundProfileRoute } from "./playground-profile.route";
 import { connectRedis, redis } from "./redis";
 import { ChatPersistenceClient } from "./grpc-clients/chat.persistence";
 import { startRoomDelivery, stopRoomDelivery } from "./websocket/channels/room/room-delivery";
@@ -21,6 +22,7 @@ app.get("/healthz", (_request, response) => response.status(200).send("ok"));
 app.use(express.json());
 app.use(AuthMiddleware);
 app.use(WSAccessRoute);
+app.use(PlaygroundProfileRoute);
 
 const useHttps = process.env.HTTPS_ENABLED === "true";
 const tlsDirectory = path.join(

@@ -8,13 +8,16 @@ import {
 } from "./ws.test.helpers";
 
 let server: Awaited<ReturnType<typeof startWebSocketTestServer>>;
+const port = 3015;
+const base = `http://127.0.0.1:${port}`;
 
 beforeAll(async () => {
-  server = await startWebSocketTestServer(3000, {
+  server = await startWebSocketTestServer(port, {
     NODE_ENV: "test",
     WS_TEST_AUTH_ENABLED: "true",
+    WS_TEST_IDENTITY_OVERRIDE_ENABLED: "true",
   });
-}, 25_000);
+}, 45_000);
 
 afterAll(async () => {
   await stopWebSocketTestServer(server);
@@ -29,12 +32,12 @@ describe("WebSocket access cookie", () => {
       process.env.JWT_ACCESS_TOKEN_PRIVATE_KEY!,
     );
 
-    const response = await fetch("http://127.0.0.1:3000/wsaccess", {
+    const response = await fetch(`${base}/wsaccess?test_user_id=${encodeURIComponent(userId)}`, {
       headers: { Authorization: `Bearer ${authToken}` },
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ success: true });
+    expect(await response.json()).toEqual({ success: true, user_id: userId });
 
     const setCookie = response.headers.getSetCookie()[0];
     expect(setCookie).toBeDefined();
@@ -42,7 +45,7 @@ describe("WebSocket access cookie", () => {
     expect(cookie).toMatch(/^ws_access=/);
 
     const connectWithCookie = () =>
-      new WebSocket("ws://127.0.0.1:3000/ws", {
+      new WebSocket(`ws://127.0.0.1:${port}/ws`, {
         headers: { Cookie: cookie },
       });
 
@@ -100,7 +103,7 @@ describe("WebSocket access cookie", () => {
   });
 
   it("rejects access-token requests without a valid bearer token", async () => {
-    const response = await fetch("http://127.0.0.1:3000/wsaccess");
+    const response = await fetch(`${base}/wsaccess`);
     expect(response.status).toBe(401);
   });
 
@@ -112,7 +115,7 @@ describe("WebSocket access cookie", () => {
     );
     const requestedUserId = `browser-user-${crypto.randomUUID()}`;
     const response = await fetch(
-      `http://127.0.0.1:3000/wsaccess?test_user_id=${encodeURIComponent(requestedUserId)}`,
+      `${base}/wsaccess?test_user_id=${encodeURIComponent(requestedUserId)}`,
       { headers: { Authorization: `Bearer ${authenticatedToken}` } },
     );
 

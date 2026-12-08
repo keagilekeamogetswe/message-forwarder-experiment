@@ -52,6 +52,7 @@ const childEnv = {
   HTTPS_ENABLED: "false",
   NODE_ENV: "development",
   WS_TEST_AUTH_ENABLED: "true",
+  WS_TEST_IDENTITY_OVERRIDE_ENABLED: "false",
   CHAT_GRPC_HOST: grpcHost,
   CHAT_GRPC_PORT: grpcPort,
   NEXT_TELEMETRY_DISABLED: "1",

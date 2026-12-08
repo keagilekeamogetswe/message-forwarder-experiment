@@ -10,6 +10,8 @@ import {
 } from "./message.directory";
 import { ClientWebsocketDaemon } from "./websocket";
 import { roomHistory, storeRoomMessages, type RoomMessage } from "./room.history";
+import { PlaygroundProfile } from "./components/playground-profile";
+import type { PlaygroundUser } from "./playground.profile";
 
 const stateLabels: Record<MessageState, string> = {
   sending: "Sending",
@@ -145,7 +147,7 @@ function ChatListItem({
 }
 
 export default function Home() {
-  const [userId, setUserId] = useState("");
+  const [profileName, setProfileName] = useState("");
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
   const [connectionState, setConnectionState] = useState("disconnected");
   const [connectionError, setConnectionError] = useState("");
@@ -390,13 +392,11 @@ export default function Home() {
     }
   }, [activeUserId, connectionState, selectedChatId, chats]);
 
-  function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const normalizedUserId = userId.trim();
-    if (!normalizedUserId) return;
-
+  function connect(profile: PlaygroundUser) {
+    const normalizedUserId = profile.user_id;
     try {
       setConnectionError("");
+      setProfileName([profile.name, profile.lastname].filter(Boolean).join(" "));
       currentUser.current = normalizedUserId;
       MessageDirectoryService.setCurrentUser(normalizedUserId);
       setChats(MessageDirectoryService.getChats());
@@ -521,34 +521,14 @@ export default function Home() {
             Connect to chat
           </h1>
           <p className="mt-2 text-sm leading-6 text-slate-500">
-            Open this page in two separate browsers and connect with a different
-            user ID in each.
+            Create a profile to start chatting. Use a private browser window to test a second account.
           </p>
-          <form className="mt-7 space-y-4" onSubmit={connect}>
-            <label
-              className="block text-sm font-medium text-slate-700"
-              htmlFor="user-id"
-            >
-              User ID
-              <input
-                autoComplete="off"
-                className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
-                id="user-id"
-                onChange={(event) => setUserId(event.target.value)}
-                placeholder="alice"
-                value={userId}
-              />
-            </label>
+          <div className="mt-5 space-y-4">
+            <PlaygroundProfile onConnect={connect} onSignOut={disconnect} />
             {connectionError && (
               <p className="text-sm text-rose-600">{connectionError}</p>
             )}
-            <button
-              className="w-full rounded-xl bg-indigo-600 px-4 py-3 font-medium text-white transition hover:bg-indigo-700"
-              type="submit"
-            >
-              Connect
-            </button>
-          </form>
+          </div>
           <Link href="/rooms" className="mt-4 inline-block text-sm font-medium text-indigo-700">Room studio</Link>
         </section>
       </main>
@@ -565,9 +545,9 @@ export default function Home() {
                 WebSocket Playground
               </p>
               <h1 className="mt-1 truncate text-lg font-semibold">
-                {activeUserId}
+                {profileName}
               </h1>
-              <p className="mt-1 text-xs text-slate-500">{connectionState}</p>
+              <p className="mt-1 text-xs text-slate-500">{connectionState} · User ID {activeUserId}</p>
             </div>
             <button
               className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ClientWebsocketDaemon } from "../websocket";
 import { roomHistory, storeRoomMessages, type RoomMessage } from "../room.history";
+import { PlaygroundProfile } from "../components/playground-profile";
+import type { PlaygroundUser } from "../playground.profile";
 
 type Room = { room_id: string; name: string; handle: string; greeting_template?: string; role: "owner" | "agent" | "member" };
 type Invite = { invite_id: string; name: string; display_name: string; role: "member" | "agent" };
@@ -16,7 +18,6 @@ const button = "rounded-lg bg-indigo-700 px-3 py-2 text-sm font-medium text-whit
 const quiet = "rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100";
 
 export default function RoomStudio() {
-  const [identity, setIdentity] = useState("");
   const [user, setUser] = useState("");
   const [status, setStatus] = useState("disconnected");
   const [notice, setNotice] = useState("");
@@ -180,8 +181,7 @@ export default function RoomStudio() {
     };
   }, [open, refreshSessions, request]);
 
-  function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function connect(profile: PlaygroundUser) {
     setNotice("");
     setStudio({ rooms: [], invites: [], can_create: false });
     active.current = { user: "", room: "", agent: false, session: "" };
@@ -190,7 +190,7 @@ export default function RoomStudio() {
     setSelectedSession("");
     setSessions([]);
     setMessages([]);
-    ClientWebsocketDaemon.start(identity);
+    ClientWebsocketDaemon.start(profile.user_id);
   }
 
   const connected = status === "connected" || status === "ready";
@@ -219,10 +219,10 @@ export default function RoomStudio() {
         </div>
       </header>
       <div className="mx-auto max-w-6xl px-5 py-6">
-        <form className="mb-5 flex max-w-md gap-2" onSubmit={connect}>
-          <input className={field} aria-label="User ID" placeholder="User ID" value={identity} onChange={(event) => setIdentity(event.target.value)} required />
-          <button className={button} disabled={!identity.trim() || status === "connecting" || (connected && user === identity.trim())}>Connect</button>
-        </form>
+        {!connected && status !== "connecting" && <div className="mb-5 max-w-lg rounded-xl border border-slate-200 bg-white p-5">
+          <PlaygroundProfile onConnect={connect} onSignOut={() => ClientWebsocketDaemon.stop()} />
+        </div>}
+        {connected && <button type="button" className={`mb-5 ${quiet}`} onClick={() => ClientWebsocketDaemon.stop()}>Disconnect</button>}
         {notice && <p role="status" className="mb-5 rounded-lg bg-indigo-50 px-3 py-2 text-sm text-indigo-900">{notice}</p>}
         {connected && (
           <div className="grid gap-5 md:grid-cols-[18rem_1fr]">
