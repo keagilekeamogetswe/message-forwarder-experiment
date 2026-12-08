@@ -11,7 +11,14 @@ type RoomGreeting = {
 type RoomMessage = MessageStruct & {
   room_previous_id?: ObjectId | null;
   room_greeting?: RoomGreeting;
+  room_contact_user_id?: string;
+  room_session_registered?: boolean;
+  room_reply_session_id?: ObjectId;
+  room_closing_session_id?: ObjectId;
 };
+
+type RoomAudience = { member: boolean; agent: boolean };
+type RoomWriteOptions = { greeting?: RoomGreeting; contactUser?: string; replySession?: ObjectId; closingSession?: ObjectId; senderName?: string };
 
 let roomIndexes: Promise<unknown> | undefined;
 
@@ -19,6 +26,11 @@ async function messages() {
   const collection = await Database.getMongoCollection<RoomMessage>(COLLECTION_NAMES.room);
   roomIndexes ??= collection.createIndexes([
     { key: { recipient_id: 1, _id: 1 } },
+    {
+      key: { room_closing_session_id: 1 },
+      unique: true,
+      partialFilterExpression: { room_closing_session_id: { $exists: true } },
+    },
     {
       key: { "room_greeting.session_id": 1 },
       unique: true,
@@ -43,10 +55,18 @@ function nextId(id: ObjectId): ObjectId {
 }
 
 export const RoomRepository = {
-  async append(message: MessageStruct, greeting?: RoomGreeting): Promise<boolean> {
+  async append(message: MessageStruct, { greeting, contactUser, replySession, closingSession, senderName }: RoomWriteOptions = {}): Promise<ObjectId | null> {
     const collection = await messages();
     const recipient_id = message.recipient_id;
-    const { room_greeting: _untrustedGreeting, ...content } = message as RoomMessage;
+    const {
+      room_greeting: _untrustedGreeting,
+      room_contact_user_id: _untrustedContact,
+      room_session_registered: _untrustedRegistration,
+      room_reply_session_id: _untrustedReplySession,
+      room_closing_session_id: _untrustedClosingSession,
+      sender_display_name: _untrustedSenderName,
+      ...content
+    } = message as RoomMessage;
     for (;;) {
       const latest = await collection.findOne(
         { recipient_id },
@@ -62,11 +82,20 @@ export const RoomRepository = {
           const result = await collection.insertOne({
             ...content, _id: id, room_previous_id: previous,
             ...(greeting && { room_greeting: greeting }),
+            ...(contactUser && { room_contact_user_id: contactUser }),
+            ...(replySession && { room_reply_session_id: replySession }),
+            ...(closingSession && { room_closing_session_id: closingSession }),
+            ...(senderName && { sender_display_name: senderName }),
           });
-          return result.acknowledged;
+          return result.acknowledged ? result.insertedId : null;
         } catch (error) {
           if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
-          if (greeting && error.keyPattern?.["room_greeting.session_id"]) return true;
+          if (greeting && error.keyPattern?.["room_greeting.session_id"]) {
+            return (await collection.findOne({ "room_greeting.session_id": greeting.session_id }, { projection: { _id: 1 } }))?._id ?? null;
+          }
+          if (closingSession && error.keyPattern?.room_closing_session_id) {
+            return (await collection.findOne({ room_closing_session_id: closingSession }, { projection: { _id: 1 } }))?._id ?? null;
+          }
           if (error.keyPattern?.room_previous_id) break;
           if (!error.keyPattern?._id) throw error;
           id = nextId(id);
@@ -75,28 +104,66 @@ export const RoomRepository = {
     }
   },
 
-  async contains(room_id: string, user_id: string, through: ObjectId): Promise<boolean> {
+  async contains(room_id: string, user_id: string, through: ObjectId, audience: RoomAudience): Promise<boolean> {
     const collection = await messages();
     return (await collection.findOne(
-      { _id: through, recipient_id: room_id, ...visibleTo(user_id) },
+      { _id: through, recipient_id: room_id, ...visibleTo(user_id, audience) },
       { projection: { _id: 1 } },
     )) !== null;
   },
 
-  async read(room_id: string, user_id: string, after: ObjectId | null, limit: number): Promise<MessageStruct[]> {
+  async read(room_id: string, user_id: string, after: ObjectId | null, limit: number, audience: RoomAudience): Promise<MessageStruct[]> {
     const collection = await messages();
     return collection.find(
-      { recipient_id: room_id, ...visibleTo(user_id), ...(after && { _id: { $gt: after } }) },
-      { projection: { room_previous_id: 0, room_greeting: 0 } },
+      { recipient_id: room_id, ...visibleTo(user_id, audience), ...(after && { _id: { $gt: after } }) },
+      { projection: publicFields },
     ).sort({ _id: 1 }).limit(limit).toArray();
+  },
+
+  async findReply(room_id: string, message_uuid: string, user_id: string, audience: RoomAudience) {
+    return (await messages()).findOne(
+      { recipient_id: room_id, message_uuid, ...visibleTo(user_id, audience) },
+      { projection: { room_contact_user_id: 1, "room_greeting.user_id": 1 } },
+    );
+  },
+
+  async readContact(room_id: string, user_id: string, session_id: ObjectId, after?: ObjectId, before?: ObjectId, through?: ObjectId) {
+    const collection = await messages();
+    return collection.find(
+      {
+        recipient_id: room_id,
+        $or: [
+          { "room_greeting.session_id": session_id },
+          { room_reply_session_id: session_id },
+          { room_closing_session_id: session_id },
+          {
+            room_contact_user_id: user_id,
+            room_reply_session_id: { $exists: false },
+            room_closing_session_id: { $exists: false },
+            ...((after || before || through) && { _id: {
+              ...(after && { $gt: after }),
+              ...(before && { $lt: before }),
+              ...(through && { $lte: through }),
+            } }),
+          },
+        ],
+      },
+      { projection: publicFields },
+    ).sort({ _id: -1 }).limit(100).toArray().then((page) => page.reverse());
   },
 };
 
-function visibleTo(user_id: string) {
+const publicFields = {
+  room_previous_id: 0, room_greeting: 0, room_contact_user_id: 0,
+  room_session_registered: 0, room_reply_session_id: 0, room_closing_session_id: 0,
+} as const;
+
+function visibleTo(user_id: string, { member, agent }: RoomAudience) {
   return {
     $or: [
-      { room_greeting: { $exists: false } },
-      { "room_greeting.user_id": user_id },
+      agent ? { room_greeting: { $exists: true } } : { "room_greeting.user_id": user_id },
+      agent ? { room_contact_user_id: { $exists: true } } : { room_contact_user_id: user_id },
+      ...(member ? [{ room_greeting: { $exists: false }, room_contact_user_id: { $exists: false } }] : []),
     ],
   };
 }

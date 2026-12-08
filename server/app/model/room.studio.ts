@@ -1,7 +1,11 @@
+export type RoomInviteRole = "member" | "agent";
+
 export type RoomSummary = {
   room_id: string;
   name: string;
-  role: "owner" | "member";
+  handle: string;
+  greeting_template?: string;
+  role: "owner" | RoomInviteRole;
 };
 
 export type RoomInvitation = {
@@ -9,6 +13,7 @@ export type RoomInvitation = {
   room_id: string;
   name: string;
   display_name: string;
+  role: RoomInviteRole;
 };
 
 export type RoomStudio = {

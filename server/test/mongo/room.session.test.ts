@@ -70,10 +70,11 @@ describe("ChatSessionManagement", () => {
     const wrongAgent = agents.find((agent) => agent !== assignedAgent)!;
     expect(await Sessions.pin(session.start_message_id, assignedAgent)).toEqual(session._id);
     const page = await RoomMessageActions.readMessages({ user_id, room_id }, 100);
-    const greetings = page.messages.filter(({ sender_id }) => sender_id === assignedAgent);
+    const greetings = page.messages.filter(({ sender_display_name }) => sender_display_name === `Name for ${assignedAgent}`);
     expect(greetings.map(({ caption }) => caption)).toEqual([
       `Hello. My name is Name for ${assignedAgent}. How can I help you today?`,
     ]);
+    expect(greetings[0].sender_id).toBe(`@${room_id}`);
     const otherUser = { user_id: "another-user", room_id };
     const otherPage = await RoomMessageActions.readMessages(otherUser, 100);
     expect(otherPage.messages.some(({ _id }) => _id?.equals(greetings[0]._id))).toBe(false);

@@ -9,6 +9,7 @@ import { PrimaryMessageActions } from "@/grpc/domain/primary-message.actions";
 import { GroupMessageActions } from "@/grpc/domain/group-message.actions";
 import { RoomMessageActions } from "@/grpc/domain/room-message.actions";
 import { RoomStudioActions } from "@/grpc/domain/room-studio.actions";
+import { RoomSessionActions } from "@/grpc/domain/room-session.actions";
 import { GroupActions } from "@/grpc/domain/group.actions";
 import MessageRepository, { COLLECTION_NAMES } from "@/repository/mongo/message";
 import GroupRegistry from "@/repository/mongo/groups/group.registry";
@@ -63,11 +64,18 @@ async function execute(operation: string, input: any): Promise<unknown> {
     case "room.read": return RoomMessageActions.readMessages(input.client, input.limit);
     case "room.acknowledge": return RoomMessageActions.acknowledge(input.client, input.through);
     case "room.mark_read": return RoomMessageActions.markRead(input.client, input.through);
-    case "room.studio.create": return RoomStudioActions.create(input.user, input.name);
+    case "room.studio.create": return RoomStudioActions.create(input.user, input.name, input.handle);
+    case "room.studio.set_greeting": return RoomStudioActions.setGreeting(input.room_id, input.actor_id, input.template);
+    case "room.studio.resolve": return RoomStudioActions.resolve(input.target);
     case "room.studio.list": return RoomStudioActions.list(input.user_id);
-    case "room.studio.invite": return RoomStudioActions.invite(input.actor_id, input.room_id, input.user_id, input.display_name);
+    case "room.studio.invite": return RoomStudioActions.invite(input.actor_id, input.room_id, input.user_id, input.display_name, input.role ?? "member");
     case "room.studio.accept": return RoomStudioActions.accept(input.user_id, input.invite_id);
     case "room.studio.recipients": return RoomStudioActions.recipients(input.room_id);
+    case "room.session.list": return RoomSessionActions.list(input.room_id, input.actor_id);
+    case "room.session.messages": return RoomSessionActions.messages(input.room_id, input.actor_id, input.session_id);
+    case "room.session.pin": return RoomSessionActions.pin(input.room_id, input.actor_id, input.session_id, input.display_name, input.mode);
+    case "room.session.close": return RoomSessionActions.close(input.room_id, input.actor_id, input.session_id, input.caption, input.mode, input.display_name);
+    case "room.session.send": return RoomSessionActions.send(input.room_id, input.actor_id, input.session_id, input.caption, input.mode, input.display_name);
     case "messages.persist_many": {
       if (input.type === "room") {
         for (const message of input.messages) {

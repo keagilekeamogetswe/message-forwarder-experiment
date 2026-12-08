@@ -3,6 +3,7 @@ import {
   registerWebSocketHandler,
   type WebSocketMessageHandler,
 } from "./websocket.channels";
+import { playgroundToken } from "./playground.profile";
 
 export const ClientWebsocketDaemon = (() => {
   const websocketUrl = "ws://localhost:4000/ws";
@@ -42,18 +43,8 @@ export const ClientWebsocketDaemon = (() => {
     const attempt = ++connectionAttempt;
 
     try {
-      const tokenResponse = await fetch("/ws-access-token.json", {
-        cache: "no-store",
-      });
-      if (!tokenResponse.ok) {
-        throw new Error(
-          `Test access token request failed (${tokenResponse.status})`,
-        );
-      }
-      const { token } = (await tokenResponse.json()) as { token: string };
-
+      const token = await playgroundToken();
       const accessUrl = new URL("/wsaccess", window.location.origin);
-      accessUrl.searchParams.set("test_user_id", userId);
       const cookieResponse = await fetch(accessUrl, {
         method: "GET",
         credentials: "same-origin",
@@ -63,13 +54,15 @@ export const ClientWebsocketDaemon = (() => {
 
       if (!cookieResponse.ok) {
         const details = (await cookieResponse.json().catch(() => null)) as {
-          error?: string;
+          message?: string;
         } | null;
         throw new Error(
-          details?.error ??
+          details?.message ??
             `WebSocket access cookie request failed (${cookieResponse.status})`,
         );
       }
+      const profile = (await cookieResponse.json()) as { user_id: string };
+      if (profile.user_id !== userId) throw new Error("The browser profile has changed. Reopen the playground to reconnect.");
 
       if (stopped || attempt !== connectionAttempt) return;
 

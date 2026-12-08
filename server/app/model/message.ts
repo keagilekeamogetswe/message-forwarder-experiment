@@ -27,6 +27,7 @@ export type MessageStruct = ClientInitialMessagePayload & {
   _id?: ObjectId;
   message_uuid: string;
   sender_id: string;
+  sender_display_name?: string;
   recipient_type?: MessageRecipientType;
   bulk_id?: string;
 };

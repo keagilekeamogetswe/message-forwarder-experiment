@@ -1,4 +1,4 @@
-import { UserPayload } from "../server/app/types/user.payload";
+import type { UserPayload } from "../server/app/types/user.payload";
 import * as jose from "jose";
 import crypto from "node:crypto";
 

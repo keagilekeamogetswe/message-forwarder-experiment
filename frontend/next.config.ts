@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
         source: "/wsaccess",
         destination: "http://localhost:4000/wsaccess",
       },
+      {
+        source: "/playground/:path*",
+        destination: "http://localhost:4000/playground/:path*",
+      },
     ];
   },
 };

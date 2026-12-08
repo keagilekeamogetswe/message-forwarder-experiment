@@ -21,8 +21,26 @@ jobs:
       REDIS_DB: "0"
       CHAT_GRPC_HOST: 127.0.0.1
       CHAT_GRPC_PORT: "50052"
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASS: test_secret
+      MYSQL_DATABASE: test_db
     # Backgound services
     services:
+      mysql:
+        image: mysql:8.4
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_ROOT_PASSWORD: test_secret
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: test_db
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       mongodb:
         image: mongo:latest
         ports:
@@ -65,6 +83,17 @@ jobs:
 
     - name: Install dependencies
       run: npm ci
+
+    - name: Apply MySQL migrations
+      env:
+        FLYWAY_PASSWORD: ${{ env.MYSQL_PASS }}
+      run: |
+        docker run --rm --network host \
+          --mount "type=bind,source=$GITHUB_WORKSPACE/server/migrations/mysql,target=/flyway/sql,readonly" \
+          --env FLYWAY_PASSWORD \
+          flyway/flyway:latest \
+          "-url=jdbc:mysql://$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE?allowPublicKeyRetrieval=true&sslMode=DISABLED" \
+          "-user=$MYSQL_USER" -connectRetries=10 migrate
 
     - name: Run tests with chat persistence gRPC
       shell: bash

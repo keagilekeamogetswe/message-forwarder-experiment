@@ -45,12 +45,14 @@ const backendPort = "4000";
 const grpcHost = "127.0.0.1";
 const grpcPort = process.env.CHAT_GRPC_PORT ?? "50052";
 const frontendPort = process.env.TEST_FRONTEND_PORT ?? "3000";
+const backendOnly = process.argv.includes("--backend-only");
 const childEnv = {
   ...process.env,
   HTTP_PORT: backendPort,
   HTTPS_ENABLED: "false",
   NODE_ENV: "development",
   WS_TEST_AUTH_ENABLED: "true",
+  WS_TEST_IDENTITY_OVERRIDE_ENABLED: "false",
   CHAT_GRPC_HOST: grpcHost,
   CHAT_GRPC_PORT: grpcPort,
   NEXT_TELEMETRY_DISABLED: "1",
@@ -119,7 +121,7 @@ function track(child) {
   });
 }
 
-function waitForPort(host, port, timeoutMs = 15000) {
+function waitForPort(host, port, timeoutMs = 45000) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(
       () => reject(new Error(`Timed out waiting for gRPC at ${host}:${port}`)),
@@ -179,6 +181,9 @@ if (!stopping) {
   );
   track(backend);
 
+}
+
+if (!stopping && !backendOnly) {
   const frontend = spawn(
     process.execPath,
     [
@@ -204,6 +209,6 @@ if (!stopping) {
 
 if (!stopping) {
   console.log(
-    `Test stack: frontend http://localhost:${frontendPort}, backend http://localhost:${backendPort}, persistence gRPC ${grpcHost}:${grpcPort}`,
+    `Test stack: ${backendOnly ? "existing " : ""}frontend http://localhost:${frontendPort}, backend http://localhost:${backendPort}, persistence gRPC ${grpcHost}:${grpcPort}`,
   );
 }

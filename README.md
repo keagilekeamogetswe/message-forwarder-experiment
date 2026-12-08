@@ -32,7 +32,11 @@ Group membership, roles, and invite progress are coordinated by group actions an
 
 ## Room messaging
 
-Open **Room studio** at `/rooms` in the playground. Room creation requires a signed `account_type: "primary"` claim; the local test launcher includes it in its bootstrap token. Studio rooms are available to the owner and users who accept an invitation. Older `@room-id` streams remain accessible by ID.
+Open **Room studio** at `/rooms` in the playground. Room creation requires a signed `account_type: "primary"` claim; the local test launcher includes it in its bootstrap token. The studio lists rooms you own or have joined. Older `@room-id` streams remain accessible by ID.
+
+In the main playground, use **Add chat** and enter `#user`, `$group`, or a room handle such as `@nike`. Room handles are unique and case-insensitive. Owners can set the default greeting in Room Studio and use `{{names}}` to insert the selected sender name. Owners can reply as the room or use their primary profile name. Customers see the display name for each reply.
+
+Support requests look like ordinary chats in the playground. Customer messages create or continue a support session, including messages from invited members. The room owner and users who accept an Agent invitation see the session queue in Room Studio. They send text from an open session. Pinning sends a private greeting with the agent’s display name, and closing sends the agent’s closing message. A later customer message opens a new session.
 
 Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. The server persists messages before publishing a delivery notification. Connected studio room members receive `room / delivery` pages in order. The server advances the authenticated user’s delivery cursor after a successful socket write and reports the new value in `room / delivery_progress`. Pending studio messages resume on reconnect. The delivery cursor is shared across sessions and devices. Marking messages as read remains an explicit client action.
 
@@ -40,7 +44,7 @@ Send with `chat / send` or `chat / bulk_send` using an `@room-id` recipient. The
 | --- | --- | --- |
 | `list` | Empty | `list` with joined rooms, pending invites, and creation eligibility |
 | `create` | `name` | `created` |
-| `invite` | `room_id`, `user_id`, `display_name` | `invited` |
+| `invite` | `room_id`, `user_id`, `display_name`, optional `role` of `member` or `agent` | `invited` |
 | `accept` | `invite_id` | `accepted` |
 | `read` | `room_id` without the `@` prefix, optional `limit` from 1 to 100 (default 50) | `messages` |
 | `acknowledge` | `room_id`, `through` set to the last received message’s `_id` | `acknowledged` |
@@ -56,7 +60,9 @@ The combined playground launcher loads the root `.test.env`, starts the backend 
 node frontend/scripts/start.test.server.mjs
 ```
 
-Open `http://localhost:3000` in two browser sessions and connect as different user IDs. The test stack requires the configured MongoDB and Redis services. For a frontend-only session, `cd frontend && npm run dev`; for the backend’s standalone entry point, use the root `npm run serve` script with its required environment configured.
+If the frontend is already running in this checkout, use `node frontend/scripts/start.test.server.mjs --backend-only` to generate the test access token and start the backend and persistence services.
+
+Open `http://localhost:3000` and create a passwordless playground profile. Name and last name are required. The playground starts a primary session directly, and the browser reuses it to connect with the generated user ID. Use a private browser window for a second test account. The test stack requires MySQL, MongoDB, and Redis. The MySQL schema lives in `server/migrations/mysql` and GitHub Actions applies it with Flyway before running the tests.
 
 Run the Vitest suite from the repository root with `npm test`. Integration tests use `.test.env` and need the configured services available.
 

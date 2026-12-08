@@ -47,7 +47,7 @@ function getPersistenceError(error: unknown): string {
     ? String((error as Error & { details?: unknown }).details ?? error.message)
     : error instanceof Error ? error.message : "";
   if (detail.includes("User is not part of the specified group") || detail.includes("Invalid group recipient ID") ||
-      detail.includes("Room membership is required")) {
+      detail.includes("The room reply target is unavailable") || detail.includes("Agents can only send text")) {
     return detail;
   }
 
