@@ -46,6 +46,9 @@ export const ClientWebsocketDaemon = (() => {
         cache: "no-store",
       });
       if (!tokenResponse.ok) {
+        if (tokenResponse.status === 404) {
+          throw new Error("Playground access token is missing. Start the combined playground with node frontend/scripts/start.test.server.mjs.");
+        }
         throw new Error(
           `Test access token request failed (${tokenResponse.status})`,
         );
