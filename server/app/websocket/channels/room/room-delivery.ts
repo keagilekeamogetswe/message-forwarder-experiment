@@ -4,6 +4,7 @@ import { RoomMessageActions } from "@/actions/message/room.actions";
 import { RoomStudioClient } from "@/actions/room.studio";
 import { ClientRegistry } from "@/websocket/services/client.registry";
 import type { WSClient } from "@/websocket/types/ws.client";
+import { forwardRoomReceipts } from "./room-receipts";
 
 const channel = "chat:room:delivery";
 const watchedRooms = new WeakMap<WSClient, Set<string>>();
@@ -26,11 +27,12 @@ async function drain(ws: WSClient, room_id: string) {
       ws.send(JSON.stringify({ channel: "room", action: "delivery", payload: { ...client, messages: page.messages } }),
         (error) => error ? reject(error) : resolve());
     });
-    const progress = await RoomMessageActions.acknowledge(client, through);
-    if (!progress) return;
+    const update = await RoomMessageActions.advanceWithReceipts(client, through);
+    if (!update) return;
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ channel: "room", action: "delivery_progress", payload: { room_id, ...progress } }));
+      ws.send(JSON.stringify({ channel: "room", action: "delivery_progress", payload: { room_id, ...update.progress } }));
     }
+    await forwardRoomReceipts(room_id, update.receipts);
     if (!page.has_more) return;
   }
 }

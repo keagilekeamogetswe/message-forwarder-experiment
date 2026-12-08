@@ -1,5 +1,5 @@
 import type { MessageStruct } from "@/model/message";
-import type { RoomClient, RoomMessagePage, RoomProgress } from "@/model/room";
+import type { RoomClient, RoomMessagePage, RoomProgress, RoomProgressUpdate } from "@/model/room";
 import type { ObjectId } from "mongodb";
 import { RoomRepository } from "@/repository/mongo/room";
 import { RoomProgression } from "@/repository/mongo/user.progress";
@@ -50,5 +50,16 @@ export const RoomMessageActions = {
     const audience = await RoomStudioActions.messageAccess(client.room_id, client.user_id);
     if (!await RoomRepository.contains(client.room_id, client.user_id, through, audience)) return null;
     return RoomProgression.markRead(client, through);
+  },
+
+  async advanceWithReceipts(client: RoomClient, through: ObjectId, read: boolean): Promise<RoomProgressUpdate | null> {
+    const before = await RoomProgression.get(client);
+    const after = read ? before.read_through : before.acknowledged_through;
+    const receipts = !after || after.toHexString() < through.toHexString()
+      ? await RoomRepository.receiptMessages(client.room_id, client.user_id, after, through,
+        await RoomStudioActions.messageAccess(client.room_id, client.user_id))
+      : [];
+    const progress = read ? await this.markRead(client, through) : await this.acknowledge(client, through);
+    return progress ? { progress, receipts } : null;
   },
 };

@@ -15,3 +15,10 @@ export type RoomMessagePage = RoomProgress & {
   messages: MessageStruct[];
   has_more: boolean;
 };
+
+export type RoomReceipt = Pick<MessageStruct, "sender_id" | "client_id" | "message_uuid">;
+
+export type RoomProgressUpdate = {
+  progress: RoomProgress;
+  receipts: RoomReceipt[];
+};

@@ -3,6 +3,7 @@ import { WebSocket } from "ws";
 import { RoomMessageActions } from "@/actions/message/room.actions";
 import { RoomStudioClient } from "@/actions/room.studio";
 import { enqueueRoomDelivery, publishRoomDelivery, watchRoom } from "./room-delivery";
+import { forwardRoomReceipts } from "./room-receipts";
 import { ChatPersistenceClient } from "@/grpc-clients/chat.persistence";
 import type { WSClient } from "@/websocket/types/ws.client";
 import type { WSMessage } from "@/websocket/types/ws.router";
@@ -114,16 +115,15 @@ export async function RoomEventHandler(data: WSMessage, ws: WSClient): Promise<v
     }
     const messageId = new ObjectId(through);
     const markRead = data.action === "mark_read";
-    const progress = markRead
-      ? await RoomMessageActions.markRead(client, messageId)
-      : await RoomMessageActions.acknowledge(client, messageId);
-    if (!progress) {
+    const update = await RoomMessageActions.advanceWithReceipts(client, messageId, markRead);
+    if (!update) {
       const message = markRead
         ? "Read progress must reference an acknowledged message in this room"
         : "Message does not belong to this room";
       return send("error", { ...context, message });
     }
-    send(markRead ? "marked_read" : "acknowledged", { ...context, ...progress });
+    send(markRead ? "marked_read" : "acknowledged", { ...context, ...update.progress });
+    await forwardRoomReceipts(context.room_id, update.receipts, markRead);
   } catch (error) {
     console.error("Room WebSocket action failed:", error);
     const detail = error instanceof Error ? error.message : "";

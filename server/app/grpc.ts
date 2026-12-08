@@ -64,6 +64,7 @@ async function execute(operation: string, input: any): Promise<unknown> {
     case "room.read": return RoomMessageActions.readMessages(input.client, input.limit);
     case "room.acknowledge": return RoomMessageActions.acknowledge(input.client, input.through);
     case "room.mark_read": return RoomMessageActions.markRead(input.client, input.through);
+    case "room.advance_receipts": return RoomMessageActions.advanceWithReceipts(input.client, input.through, input.read);
     case "room.studio.create": return RoomStudioActions.create(input.user, input.name, input.handle);
     case "room.studio.set_greeting": return RoomStudioActions.setGreeting(input.room_id, input.actor_id, input.template);
     case "room.studio.resolve": return RoomStudioActions.resolve(input.target);
@@ -112,6 +113,14 @@ async function execute(operation: string, input: any): Promise<unknown> {
     case "group.acknowledge_message": return GroupActions.acknowledgeGroupMessage(input.user_id, input.group_id, input.message_id);
     case "group.get_name": return GroupRegistry.getGroup(input.group_id);
     case "events.group_message_uuids": return [...(await MessageEventsRepository.getGroupMessageUUIDs(input.message_ids))];
+    case "events.non_direct_message_uuids": {
+      const [groups, rooms] = await Promise.all([
+        MessageEventsRepository.getGroupMessageUUIDs(input.message_ids),
+        Database.getMongoCollection("room_messages").then((collection) =>
+          collection.distinct("message_uuid", { message_uuid: { $in: input.message_ids } })),
+      ]);
+      return [...groups, ...rooms];
+    }
     case "events.sent.persist": return MessageEventsRepository.sentItems.persist(input.user_id, input.items);
     case "events.delivered.persist": return MessageEventsRepository.deliveredItems.persist(input.user_id, input.message_ids, input.recipient_id, input.client_ids);
     case "events.read.persist": return MessageEventsRepository.readItems.persist(input.user_id, input.message_ids, input.recipient_id);

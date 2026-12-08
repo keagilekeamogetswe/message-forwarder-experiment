@@ -4,7 +4,7 @@ import { MessageStruct, DeliveredItem } from "@/model/message";
 
 export const DeliveredItemForwarder = (
   sender_id: string,
-  messages: MessageStruct[],
+  messages: Pick<MessageStruct, "client_id" | "recipient_id" | "message_uuid">[],
 ) => {
   const delivered_items: DeliveredItem[] = messages.map((delivered_item) => {
     const client_id = delivered_item.client_id;

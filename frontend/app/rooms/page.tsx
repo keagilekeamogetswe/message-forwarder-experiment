@@ -39,6 +39,7 @@ export default function RoomStudio() {
   const [sessionMessages, setSessionMessages] = useState<RoomMessage[]>([]);
   const [agentName, setAgentName] = useState("");
   const [closingMessage, setClosingMessage] = useState("");
+  const [receiptStates, setReceiptStates] = useState<Record<string, "delivered" | "read">>({});
   const active = useRef({ user: "", room: "", agent: false, session: "" });
   const more = useRef(new Set<string>());
 
@@ -75,7 +76,26 @@ export default function RoomStudio() {
   }, [request]);
 
   useEffect(() => {
+    const updateReceipts = (items: unknown, state: "delivered" | "read") => {
+      if (!Array.isArray(items)) return;
+      setReceiptStates((current) => {
+        const next = { ...current };
+        for (const item of items) {
+          if (typeof item?.message_uuid === "string" && next[item.message_uuid] !== "read") {
+            next[item.message_uuid] = state;
+          }
+        }
+        return next;
+      });
+    };
     const unsubscribe = [
+      ClientWebsocketDaemon.on("chat", "delivered_items", ({ payload }) => updateReceipts(payload, "delivered")),
+      ClientWebsocketDaemon.on("chat", "read_items", ({ payload }) => updateReceipts(payload, "read")),
+      ClientWebsocketDaemon.on("message_events", "retrive", ({ payload }) => {
+        const events = payload as { delivered_items?: unknown; read_items?: unknown } | undefined;
+        updateReceipts(events?.delivered_items, "delivered");
+        updateReceipts(events?.read_items, "read");
+      }),
       ClientWebsocketDaemon.on("system", "connection", ({ payload }) => {
         const state = payload as { state: string; user_id?: string };
         setStatus(state.state);
@@ -189,6 +209,7 @@ export default function RoomStudio() {
     setSelected("");
     setSelectedSession("");
     setSessions([]);
+    setReceiptStates({});
     setMessages([]);
     ClientWebsocketDaemon.start(profile.user_id);
   }
@@ -334,14 +355,24 @@ export default function RoomStudio() {
                     <button className={quiet}>Save greeting</button>
                   </form>
                 )}
-                {(session || !agent) && <div role="log" aria-label="Messages" className="min-h-52 space-y-3 rounded-lg bg-slate-50 p-4">
+                {(session || !agent) && <div role="log" aria-label="Messages" className="min-h-52 space-y-3 overflow-y-auto rounded-lg bg-slate-50 p-4">
                   {visibleMessages.length === 0 && <p className="text-sm text-slate-500">No messages yet.</p>}
-                  {visibleMessages.map((message) => (
-                    <div key={message._id}>
-                      <p className="text-xs font-semibold text-slate-500">{message.sender_id === user ? "You" : message.sender_display_name ?? (agent ? message.sender_id : room.name)}</p>
-                      <p className="whitespace-pre-wrap break-words text-sm">{message.caption}</p>
-                    </div>
-                  ))}
+                  {visibleMessages.map((message) => {
+                    const outgoing = message.sender_id === user;
+                    return (
+                      <article key={message._id} className={`w-fit max-w-[85%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[72%] ${outgoing
+                        ? "ml-auto rounded-br-sm bg-indigo-600 text-white"
+                        : "mr-auto rounded-bl-sm border border-slate-200 bg-white text-slate-900"}`}>
+                        {!outgoing && <p className="mb-1 text-xs font-semibold text-slate-600">
+                          {message.sender_display_name ?? (agent ? message.sender_id : room.name)}
+                        </p>}
+                        <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.caption}</p>
+                        {outgoing && <p className="mt-2 text-right text-[11px] capitalize text-indigo-100">
+                          {receiptStates[message.message_uuid] ?? "sent"}
+                        </p>}
+                      </article>
+                    );
+                  })}
                 </div>}
                 {session && canSend && <form className="flex gap-2" onSubmit={(event) => {
                   event.preventDefault();

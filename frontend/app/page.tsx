@@ -166,6 +166,8 @@ export default function Home() {
   const currentUser = useRef<string | null>(null);
   const pendingRoom = useRef<string | null>(null);
   const moreRoomPages = useRef(new Set<string>());
+  const [roomDelivery, setRoomDelivery] = useState<Record<string, string>>({});
+  const roomRead = useRef(new Map<string, string>());
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [groupInvites, setGroupInvites] = useState<GroupInvite[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
@@ -298,8 +300,17 @@ export default function Home() {
       ClientWebsocketDaemon.on("room", "messages", ({ payload }) => {
         const user = currentUser.current;
         if (!user) return;
-        const { room_id, messages, has_more } = payload as { room_id: string; messages: RoomMessage[]; has_more: boolean };
-        addRoomMessages(room_id, storeRoomMessages(user, room_id, messages));
+        const { room_id, messages, has_more, acknowledged_through } = payload as {
+          room_id: string; messages: RoomMessage[]; has_more: boolean; acknowledged_through: string | null;
+        };
+        const history = storeRoomMessages(user, room_id, messages);
+        addRoomMessages(room_id, history);
+        if (acknowledged_through && history.some((message) => message._id === acknowledged_through)) {
+          setRoomDelivery((current) => {
+            if ((current[room_id] ?? "") >= acknowledged_through) return current;
+            return { ...current, [room_id]: acknowledged_through };
+          });
+        }
         const through = messages.at(-1)?._id;
         if (through) {
           if (has_more) moreRoomPages.current.add(room_id);
@@ -307,10 +318,15 @@ export default function Home() {
         }
       }),
       ClientWebsocketDaemon.on("room", "acknowledged", ({ payload }) => {
-        const { room_id } = payload as { room_id: string };
+        const { room_id, acknowledged_through } = payload as { room_id: string; acknowledged_through: string };
+        setRoomDelivery((current) => ({ ...current, [room_id]: acknowledged_through }));
         if (moreRoomPages.current.delete(room_id)) {
           ClientWebsocketDaemon.send({ channel: "room", action: "read", payload: { room_id } });
         }
+      }),
+      ClientWebsocketDaemon.on("room", "delivery_progress", ({ payload }) => {
+        const { room_id, acknowledged_through } = payload as { room_id: string; acknowledged_through: string };
+        setRoomDelivery((current) => ({ ...current, [room_id]: acknowledged_through }));
       }),
     ];
 
@@ -359,6 +375,15 @@ export default function Home() {
     addRoomMessages(room_id, roomHistory(activeUserId, room_id));
     ClientWebsocketDaemon.send({ channel: "room", action: "read", payload: { room_id } });
   }, [activeUserId, connectionState, selectedChatId]);
+
+  useEffect(() => {
+    if (connectionState !== "ready" || !selectedChatId?.startsWith("@") || selectedStaffRoom) return;
+    const room_id = selectedChatId.slice(1);
+    const through = roomDelivery[room_id];
+    if (!through || (roomRead.current.get(room_id) ?? "") >= through) return;
+    ClientWebsocketDaemon.send({ channel: "room", action: "mark_read", payload: { room_id, through } });
+    roomRead.current.set(room_id, through);
+  }, [connectionState, roomDelivery, selectedChatId, selectedStaffRoom]);
 
   useEffect(() => {
     if (!activeUserId || connectionState !== "ready" || !selectedChatId) return;
@@ -414,6 +439,8 @@ export default function Home() {
     currentUser.current = null;
     pendingRoom.current = null;
     moreRoomPages.current.clear();
+    roomRead.current.clear();
+    setRoomDelivery({});
     setRoomInvite(null);
     setRoomChoices([]);
     setActiveUserId(null);

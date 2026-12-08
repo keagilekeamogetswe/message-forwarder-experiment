@@ -2,6 +2,9 @@ import { ChatPersistenceClient } from "./chat.persistence";
 import type { MessageEventsPartition } from "@/model/message.events";
 
 export const MessageEventsClient = {
+  async getNonDirectMessageUUIDs(message_ids: string[]): Promise<Set<string>> {
+    return new Set(await ChatPersistenceClient.execute<string[]>("events.non_direct_message_uuids", { message_ids }));
+  },
   async getGroupMessageUUIDs(message_uuids: string[]): Promise<Set<string>> {
     return new Set(await ChatPersistenceClient.execute<string[]>("events.group_message_uuids", { message_ids: message_uuids }));
   },

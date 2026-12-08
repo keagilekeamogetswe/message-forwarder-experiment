@@ -111,12 +111,20 @@ it("requires primary ownership and delivers persisted room messages with per-use
   send(worker, "room", "sessions", { room_id: id });
   const { session_id } = (await queue).sessions[0];
   const reply = receive(participant, "room", "delivery");
+  const receivedProgress = receive(participant, "room", "delivery_progress");
   const sent = receive(worker, "room", "session_sent");
+  const deliveredReceipt = receive(worker, "chat", "delivered_items");
   send(worker, "room", "session_send", { room_id: id, session_id, caption: "Welcome" });
   expect((await sent).session_id).toBe(session_id);
-  expect((await reply).messages[0]).toMatchObject({
+  const customerReply = (await reply).messages[0];
+  expect(customerReply).toMatchObject({
     caption: "Welcome", sender_display_name: "Taylor", sender_id: `@${id}`,
   });
+  expect((await receivedProgress).acknowledged_through).toBe(customerReply._id);
+  expect(await deliveredReceipt).toEqual([expect.objectContaining({ message_uuid: customerReply.message_uuid, recipient_id: id })]);
+  const readReceipt = receive(worker, "chat", "read_items");
+  send(participant, "room", "mark_read", { room_id: id, through: customerReply._id });
+  expect(await readReceipt).toEqual([expect.objectContaining({ message_uuid: customerReply.message_uuid, recipient_id: id })]);
   const stored = await Database.getMongoCollection("room_messages");
   expect(await stored.find({ recipient_id: id }).project({ caption: 1 }).toArray())
     .toEqual(expect.arrayContaining([expect.objectContaining({ caption: "I need help" }), expect.objectContaining({ caption: "Welcome" })]));

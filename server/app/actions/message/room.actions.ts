@@ -1,5 +1,5 @@
 import type { MessageStruct } from "@/model/message";
-import type { RoomClient, RoomMessagePage, RoomProgress } from "@/model/room";
+import type { RoomClient, RoomMessagePage, RoomProgress, RoomProgressUpdate } from "@/model/room";
 import type { ObjectId } from "mongodb";
 import { ChatPersistenceClient } from "@/grpc-clients/chat.persistence";
 
@@ -15,5 +15,8 @@ export const RoomMessageActions = {
   },
   markRead(client: RoomClient, through: ObjectId): Promise<RoomProgress | null> {
     return ChatPersistenceClient.execute("room.mark_read", { client, through });
+  },
+  advanceWithReceipts(client: RoomClient, through: ObjectId, read = false): Promise<RoomProgressUpdate | null> {
+    return ChatPersistenceClient.execute("room.advance_receipts", { client, through, read });
   },
 };

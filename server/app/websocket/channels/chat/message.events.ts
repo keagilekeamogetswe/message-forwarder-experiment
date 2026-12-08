@@ -69,11 +69,11 @@ export const MessageReadItemsEventHandler = async (
     return;
   }
 
-  const groupMessageUUIDs = await MessageEventsClient.getGroupMessageUUIDs(
+  const nonDirectMessageUUIDs = await MessageEventsClient.getNonDirectMessageUUIDs(
     payload.message_ids,
   );
   const readableMessageIds = payload.message_ids.filter(
-    (message_id) => !groupMessageUUIDs.has(message_id),
+    (message_id) => !nonDirectMessageUUIDs.has(message_id),
   );
   if (!readableMessageIds.length) return;
 

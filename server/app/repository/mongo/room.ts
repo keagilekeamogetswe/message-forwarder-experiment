@@ -112,6 +112,16 @@ export const RoomRepository = {
     )) !== null;
   },
 
+  async receiptMessages(room_id: string, user_id: string, after: ObjectId | null, through: ObjectId, audience: RoomAudience) {
+    return (await messages()).find({
+      recipient_id: room_id,
+      sender_id: { $ne: user_id },
+      ...visibleTo(user_id, audience),
+      _id: { ...(after && { $gt: after }), $lte: through },
+      ...(audience.agent && { sender_display_name: { $exists: false } }),
+    }, { projection: { sender_id: 1, client_id: 1, message_uuid: 1 } }).toArray();
+  },
+
   async read(room_id: string, user_id: string, after: ObjectId | null, limit: number, audience: RoomAudience): Promise<MessageStruct[]> {
     const collection = await messages();
     return collection.find(
