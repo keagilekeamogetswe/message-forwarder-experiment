@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   MessageDirectoryService,
@@ -9,6 +9,7 @@ import {
   type MessageState,
 } from "./message.directory";
 import { ClientWebsocketDaemon } from "./websocket";
+import { roomHistory, storeRoomMessages, type RoomMessage } from "./room.history";
 
 const stateLabels: Record<MessageState, string> = {
   sending: "Sending",
@@ -21,6 +22,14 @@ const stateLabels: Record<MessageState, string> = {
 
 type GroupSummary = { group_id: string; name: string; role: string };
 type GroupInvite = { group_id: string; name: string };
+type RoomSummary = { room_id: string; name: string; handle?: string; role?: "owner" | "agent" | "member" };
+type RoomInvite = RoomSummary & { invite_id: string };
+
+function addRoomMessages(room_id: string, messages: RoomMessage[]) {
+  for (const message of messages) {
+    MessageDirectoryService.addIncomingMessage({ ...message, recipient_id: room_id, recipient_type: "room" });
+  }
+}
 
 function upsertGroup(groups: GroupSummary[], next: GroupSummary): GroupSummary[] {
   return [...groups.filter((group) => group.group_id !== next.group_id), next];
@@ -54,6 +63,9 @@ function MessageBubble({
           : "mr-auto rounded-bl-sm border border-slate-200 bg-white text-slate-900"
       }`}
     >
+      {!outgoing && current.recipient_type === "room" && current.sender_display_name && (
+        <p className="mb-1 text-xs font-semibold text-slate-600">{current.sender_display_name}</p>
+      )}
       <p className="whitespace-pre-wrap break-words text-sm leading-6">
         {current.caption || (current.media_uploads.length ? "Attachment" : "")}
       </p>
@@ -72,11 +84,11 @@ function MessageBubble({
         <p
           className={`mt-2 border-l-2 pl-2 text-xs ${outgoing ? "border-indigo-300 text-indigo-100" : "border-slate-300 text-slate-500"}`}
         >
-          Reply to {current.reply_to}
+          {current.recipient_type === "room" ? "Reply" : `Reply to ${current.reply_to}`}
         </p>
       )}
       <div className="mt-2 flex items-center justify-end gap-3 text-[11px] opacity-75">
-        {current.message_uuid && (
+        {current.message_uuid && current.recipient_type !== "room" && (
           <span title={current.message_uuid}>
             {current.message_uuid.slice(0, 8)}
           </span>
@@ -146,11 +158,31 @@ export default function Home() {
   const [isAddChatOpen, setIsAddChatOpen] = useState(false);
   const [newChatUserId, setNewChatUserId] = useState("");
   const [newChatError, setNewChatError] = useState("");
+  const [roomInvite, setRoomInvite] = useState<RoomInvite | null>(null);
+  const [roomChoices, setRoomChoices] = useState<RoomSummary[]>([]);
+  const [staffRooms, setStaffRooms] = useState<string[]>([]);
+  const currentUser = useRef<string | null>(null);
+  const pendingRoom = useRef<string | null>(null);
+  const moreRoomPages = useRef(new Set<string>());
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [groupInvites, setGroupInvites] = useState<GroupInvite[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
   const [inviteUserId, setInviteUserId] = useState("");
   const [inviteGroupId, setInviteGroupId] = useState("");
+
+  const openChat = useCallback((chatId: string, type: ChatSummary["recipient_type"], title: string) => {
+    setOpenedChats((current) => [
+      ...current.filter((chat) => chat.id !== chatId),
+      { id: chatId, title, recipient_type: type, message_count: 0 },
+    ]);
+    setSelectedChatId(chatId);
+    setReplyTo("");
+    setNewChatUserId("");
+    setNewChatError("");
+    setRoomInvite(null);
+    setRoomChoices([]);
+    setIsAddChatOpen(false);
+  }, []);
 
   useEffect(() => {
     const refreshChats = () => {
@@ -215,6 +247,70 @@ export default function Home() {
       const payload = message.payload as { message?: string } | undefined;
       setConnectionError(payload?.message ?? "Group action failed");
     });
+    const roomSubscriptions = [
+      ClientWebsocketDaemon.on("room", "list", ({ payload }) => {
+        const { rooms, invites } = payload as { rooms: RoomSummary[]; invites: RoomInvite[] };
+        setStaffRooms(rooms.filter(({ role }) => role === "owner" || role === "agent").map(({ room_id }) => `@${room_id}`));
+        const target = pendingRoom.current;
+        if (!target) return;
+        pendingRoom.current = null;
+        const matches = (room: RoomSummary) => room.handle === target.toLowerCase();
+        const match = rooms.find(({ room_id }) => room_id === target);
+        const named = rooms.filter(matches);
+        const room = named[0] ?? match;
+        if (room) {
+          openChat(`@${room.room_id}`, "room", room.name);
+          return;
+        }
+        const invitations = invites.filter((invite) => invite.room_id === target || matches(invite));
+        if (named.length === 0 && invitations.length === 1) {
+          setRoomInvite(invitations[0]);
+        } else {
+          pendingRoom.current = target;
+          ClientWebsocketDaemon.send({ channel: "room", action: "resolve", payload: { target } });
+        }
+      }),
+      ClientWebsocketDaemon.on("room", "resolved", ({ payload }) => {
+        const { target, rooms } = payload as { target: string; rooms: RoomSummary[] };
+        if (pendingRoom.current !== target) return;
+        pendingRoom.current = null;
+        if (rooms.length === 1) openChat(`@${rooms[0].room_id}`, "room", rooms[0].name);
+        else if (rooms.length > 1) setRoomChoices(rooms);
+        else setNewChatError("No room found with that name or ID.");
+      }),
+      ClientWebsocketDaemon.on("room", "accepted", ({ payload }) => {
+        const room = payload as RoomSummary;
+        if (room.role === "agent") setStaffRooms((current) => [...current, `@${room.room_id}`]);
+        openChat(`@${room.room_id}`, "room", room.name);
+      }),
+      ClientWebsocketDaemon.on("room", "error", ({ payload }) => {
+        pendingRoom.current = null;
+        const { message } = payload as { message: string };
+        setNewChatError(message);
+        setConnectionError(message);
+      }),
+      ClientWebsocketDaemon.on("room", "delivery", ({ payload }) => {
+        const delivery = payload as { user_id: string; room_id: string; messages: RoomMessage[] };
+        if (delivery.user_id === currentUser.current) addRoomMessages(delivery.room_id, delivery.messages);
+      }),
+      ClientWebsocketDaemon.on("room", "messages", ({ payload }) => {
+        const user = currentUser.current;
+        if (!user) return;
+        const { room_id, messages, has_more } = payload as { room_id: string; messages: RoomMessage[]; has_more: boolean };
+        addRoomMessages(room_id, storeRoomMessages(user, room_id, messages));
+        const through = messages.at(-1)?._id;
+        if (through) {
+          if (has_more) moreRoomPages.current.add(room_id);
+          ClientWebsocketDaemon.send({ channel: "room", action: "acknowledge", payload: { room_id, through } });
+        }
+      }),
+      ClientWebsocketDaemon.on("room", "acknowledged", ({ payload }) => {
+        const { room_id } = payload as { room_id: string };
+        if (moreRoomPages.current.delete(room_id)) {
+          ClientWebsocketDaemon.send({ channel: "room", action: "read", payload: { room_id } });
+        }
+      }),
+    ];
 
     return () => {
       unsubscribeInbox();
@@ -227,24 +323,28 @@ export default function Home() {
       unsubscribeInviteReceived();
       unsubscribeGroupAccepted();
       unsubscribeGroupError();
+      roomSubscriptions.forEach((dispose) => dispose());
+      ClientWebsocketDaemon.stop();
     };
-  }, []);
+  }, [openChat]);
 
   useEffect(() => {
     if (activeUserId && connectionState === "ready") {
       ClientWebsocketDaemon.send({ channel: "group", action: "list", payload: {} });
+      ClientWebsocketDaemon.send({ channel: "room", action: "list" });
     }
   }, [activeUserId, connectionState]);
 
   const visibleChats = useMemo(() => {
     const byId = new Map(openedChats.map((chat) => [chat.id, chat]));
-    for (const chat of chats) byId.set(chat.id, chat);
+    for (const chat of chats) byId.set(chat.id, { ...chat, title: byId.get(chat.id)?.title ?? chat.title });
     return [...byId.values()].sort(
       (a, b) => (b.last_message?.created_at ?? 0) - (a.last_message?.created_at ?? 0),
     );
   }, [chats, openedChats]);
   const selectedChat = visibleChats.find((chat) => chat.id === selectedChatId) ?? null;
   const selectedGroup = groups.find((group) => `$${group.group_id}` === selectedChatId) ?? null;
+  const selectedStaffRoom = selectedChatId !== null && staffRooms.includes(selectedChatId);
   const dialogueMessages = useMemo(
     () =>
       selectedChatId ? MessageDirectoryService.getMessages(selectedChatId) : [],
@@ -252,12 +352,19 @@ export default function Home() {
   );
 
   useEffect(() => {
+    if (!activeUserId || connectionState !== "ready" || !selectedChatId?.startsWith("@")) return;
+    const room_id = selectedChatId.slice(1);
+    addRoomMessages(room_id, roomHistory(activeUserId, room_id));
+    ClientWebsocketDaemon.send({ channel: "room", action: "read", payload: { room_id } });
+  }, [activeUserId, connectionState, selectedChatId]);
+
+  useEffect(() => {
     if (!activeUserId || connectionState !== "ready" || !selectedChatId) return;
 
     for (const message of MessageDirectoryService.getMessages(selectedChatId)) {
       if (
         message.direction !== "incoming" ||
-        message.recipient_type === "group" ||
+        message.recipient_type !== "primary" ||
         message.state !== "received" ||
         !message.message_uuid
       ) {
@@ -290,6 +397,7 @@ export default function Home() {
 
     try {
       setConnectionError("");
+      currentUser.current = normalizedUserId;
       MessageDirectoryService.setCurrentUser(normalizedUserId);
       setChats(MessageDirectoryService.getChats());
       setActiveUserId(normalizedUserId);
@@ -303,10 +411,16 @@ export default function Home() {
 
   function disconnect() {
     ClientWebsocketDaemon.stop();
+    currentUser.current = null;
+    pendingRoom.current = null;
+    moreRoomPages.current.clear();
+    setRoomInvite(null);
+    setRoomChoices([]);
     setActiveUserId(null);
     setSelectedChatId(null);
     setConnectionState("disconnected");
     setOpenedChats([]);
+    setStaffRooms([]);
   }
 
   function selectChat(chat: ChatSummary) {
@@ -316,35 +430,30 @@ export default function Home() {
 
   function addChat(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const user_id = newChatUserId.trim().replace(/^#/, "");
-    if (!user_id || !activeUserId) return;
-    if (user_id === activeUserId) {
-      setNewChatError("Enter a different user ID to start a chat.");
+    const value = newChatUserId.trim();
+    const prefix = /^[#@$]/.test(value) ? value[0] : "#";
+    const target = (prefix === value[0] ? value.slice(1) : value).trim();
+    if (!target || !activeUserId) return;
+    if (prefix === "@") {
+      if (connectionState !== "ready") return setNewChatError("Wait for the connection before opening a room.");
+      pendingRoom.current = target;
+      ClientWebsocketDaemon.send({ channel: "room", action: "list" });
       return;
     }
-
-    const chatId = `#${user_id}`;
-    const existing = MessageDirectoryService.getChats().find((chat) => chat.id === chatId);
-    const newChat: ChatSummary = existing ?? {
-      id: chatId,
-      title: user_id,
-      recipient_type: "primary",
-      message_count: 0,
-    };
-    setOpenedChats((current) => [
-      ...current.filter((chat) => chat.id !== chatId),
-      newChat,
-    ]);
-    setSelectedChatId(chatId);
-    setReplyTo("");
-    setNewChatUserId("");
-    setNewChatError("");
-    setIsAddChatOpen(false);
+    if (prefix === "$") {
+      const byId = groups.find(({ group_id }) => group_id === target);
+      const named = groups.filter(({ name }) => name.toLowerCase() === target.toLowerCase());
+      const group = byId ?? (named.length === 1 ? named[0] : undefined);
+      if (!group) return setNewChatError(named.length > 1 ? "More than one group has that name. Enter the group ID." : "No joined group found.");
+      return openChat(`$${group.group_id}`, "group", group.name);
+    }
+    if (target === activeUserId) return setNewChatError("Enter a different user ID to start a chat.");
+    openChat(`#${target}`, "primary", target);
   }
 
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!activeUserId || connectionState !== "ready" || !selectedChatId) return;
+    if (!activeUserId || connectionState !== "ready" || !selectedChatId || selectedStaffRoom) return;
 
     const clientId = crypto.randomUUID();
     const mediaUploads = attachmentUrls
@@ -601,7 +710,10 @@ export default function Home() {
             )}
           </div>
 
-          {selectedChatId && <form
+          {selectedStaffRoom && <p className="border-t border-slate-100 p-4 text-sm text-slate-600">
+            Reply from a support session in <Link href="/rooms" className="font-medium text-indigo-700">Room Studio</Link>.
+          </p>}
+          {selectedChatId && !selectedStaffRoom && <form
             className="space-y-3 border-t border-slate-200 bg-white p-4 sm:p-5"
             onSubmit={sendMessage}
           >
@@ -669,36 +781,62 @@ export default function Home() {
               Add chat
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Enter the user ID to open a dialogue.
+              Enter #user for a direct chat, @room for a room, or $group for a group.
             </p>
             <form className="mt-5 space-y-4" onSubmit={addChat}>
               <label className="block text-sm font-medium text-slate-700" htmlFor="new-chat-user-id">
-                User ID
+                Recipient
                 <input
                   autoComplete="off"
                   autoFocus
                   className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                   id="new-chat-user-id"
                   onChange={(event) => {
+                    pendingRoom.current = null;
                     setNewChatUserId(event.target.value);
                     setNewChatError("");
+                    setRoomInvite(null);
+                    setRoomChoices([]);
                   }}
-                  placeholder="bob"
+                  placeholder="@nike"
                   value={newChatUserId}
                 />
               </label>
               {newChatError && <p className="text-sm text-rose-600">{newChatError}</p>}
+              {roomChoices.length > 0 && (
+                <div className="max-h-60 space-y-2 overflow-y-auto">
+                  <p className="text-sm text-slate-600">Choose the room with the ID shown in Room Studio.</p>
+                  {roomChoices.map((room) => (
+                    <button key={room.room_id} type="button" className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                      onClick={() => openChat(`@${room.room_id}`, "room", room.name)}>
+                      <span className="block font-medium">{room.name}</span>
+                      <span className="break-all text-xs text-slate-500">{room.room_id}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {roomInvite && (
+                <button type="button" className="text-sm font-medium text-indigo-700"
+                  onClick={() => ClientWebsocketDaemon.send({ channel: "room", action: "accept", payload: { invite_id: roomInvite.invite_id } })}>
+                  Accept invitation to {roomInvite.name}
+                </button>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                  onClick={() => setIsAddChatOpen(false)}
+                  onClick={() => {
+                    pendingRoom.current = null;
+                    setRoomInvite(null);
+                    setRoomChoices([]);
+                    setIsAddChatOpen(false);
+                  }}
                   type="button"
                 >
                   Cancel
                 </button>
                 <button
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                  disabled={!newChatUserId.trim().replace(/^#/, "")}
+                  disabled={!newChatUserId.trim().replace(/^[#@$]/, "").trim()}
                   type="submit"
                 >
                   OK
