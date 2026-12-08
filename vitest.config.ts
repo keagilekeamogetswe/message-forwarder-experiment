@@ -6,7 +6,7 @@ import tsconfigPaths from "vite-tsconfig-paths";
 
 dotenv.config({
   path: fileURLToPath(new URL(".test.env", import.meta.url)),
-  override: true,
+  override: !process.env.CI,
 });
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", {
