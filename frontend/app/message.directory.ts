@@ -12,6 +12,7 @@ export type MessageDirectoryItem = {
   recipient_id: string;
   recipient_type: MessageRecipientType;
   sender_id: string;
+  sender_display_name?: string;
   caption: string;
   media_uploads: string[];
   reply_to?: string;
@@ -35,6 +36,7 @@ type MessageStateListener = (message: MessageDirectoryItem) => void;
 export type IncomingChatMessage = {
   message_uuid: string;
   sender_id: string;
+  sender_display_name?: string;
   recipient_id: string;
   recipient_type?: MessageRecipientType;
   client_id?: string;
@@ -202,6 +204,15 @@ export const MessageDirectoryService = {
   addIncomingMessage(message: IncomingChatMessage): void {
     if (!currentUserId || keyByMessageUuid.has(message.message_uuid)) return;
     const { id, type } = conversationForIncoming(message);
+    if (type === "room" && message.sender_id === currentUserId && message.client_id) {
+      const key = keyByClientId.get(message.client_id);
+      const outgoing = key ? messagesByKey.get(key) : undefined;
+      if (outgoing?.direction === "outgoing" && outgoing.conversation_id === id) {
+        linkMessageUuid(message.client_id, message.message_uuid);
+        updateState(message.message_uuid, "sent");
+        return;
+      }
+    }
     sequence += 1;
     const now = Date.now();
     const key = message.message_uuid;
@@ -214,11 +225,12 @@ export const MessageDirectoryService = {
       recipient_id: id,
       recipient_type: type,
       sender_id: message.sender_id,
+      sender_display_name: message.sender_display_name,
       caption: message.caption ?? "",
       media_uploads: message.media_uploads ?? [],
       reply_to: message.reply_to,
-      direction: "incoming",
-      state: "received",
+      direction: type === "room" && message.sender_id === currentUserId ? "outgoing" : "incoming",
+      state: type === "room" && message.sender_id === currentUserId ? "sent" : "received",
       state_at: new Date(now).toISOString(),
       created_at: now + sequence / 1_000_000,
     });
